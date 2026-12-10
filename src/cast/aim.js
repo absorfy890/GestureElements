@@ -28,6 +28,7 @@ const MIN_ELEVATION = THREE.MathUtils.degToRad(-80);
 // Balistika podľa živlu (intent.element): rýchlosť hodu (jednotky/s), gravitácia (jednotky/s²).
 const BALLISTICS = {
     fire: { speed: 18, gravity: 9.8 },
+    water: { speed: 15, gravity: 11 }, // ťažšia a pomalšia guľa → vyšší oblúk
 };
 
 /**

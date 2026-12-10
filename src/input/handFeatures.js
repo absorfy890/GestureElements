@@ -152,8 +152,22 @@ export function snapshotFeatures(landmarks, width, height, hand = 'right') {
     };
 }
 
-// Ako dlho (ms) sa pamätá história pohybu (na krúženie a pod. stačí ~1 s).
-const HISTORY_MS = 1000;
+// Ako dlho (ms) sa pamätá história pohybu (krúženie vody trvá najviac ~2 s).
+const HISTORY_MS = 2000;
+// Krúženie: smer pohybu sa meria na úsekoch dlhých aspoň toľko ms. Kratší úsek = posun o pár px,
+// ktorého smer je viac šum bodov ako pohyb (pri 30 snímkach/s = 3 snímky, pri 16/s = 2).
+const TURN_SEGMENT_MS = 100;
+// Najväčšia zmena smeru medzi dvoma úsekmi, ktorá ešte patrí kruhu. Aj veľmi rýchly kruh (0,4 s)
+// sa za 100 ms otočí najviac o 90°; väčší skok je obrat (švih tam a späť), nie kruh.
+const MAX_TURN_STEP = Math.PI * 100 / 180;
+
+/**
+ * Uhol prevedie do rozsahu −π..+π (rozdiel smerov 350° je v skutočnosti −10°).
+ * Vstup: a — uhol v radiánoch. Výstup: uhol v radiánoch.
+ */
+function wrapAngle(a) {
+    return Math.atan2(Math.sin(a), Math.cos(a));
+}
 // Z akého úseku (ms) sa počíta rýchlosť. Kamera dáva ~16 snímok/s (≈ 60 ms medzi snímkami)
 // → 150 ms = 2–3 snímky: dosť na potlačenie šumu bodov, ešte dosť krátko na prudký úder.
 const VELOCITY_MS = 150;
@@ -234,5 +248,67 @@ export class HandMotion {
             return 0;
         }
         return Math.log(span.b.size / span.a.size) / span.dt;
+    }
+
+    /**
+     * Rast dlane: koľkokrát je dlaň teraz väčšia ako pred windowMs (push ku kamere > 1).
+     * Porovnáva najnovšie meranie s najstarším v úseku windowMs.
+     * Vstup:  windowMs — dĺžka úseku (ms). Výstup: pomer veľkostí; bez histórie 1.
+     */
+    sizeGrowth(windowMs) {
+        const n = this.samples.length;
+        if (n < 2) {
+            return 1;
+        }
+        const b = this.samples[n - 1];
+        const a = this.samples.find((s) => b.t - s.t <= windowMs);
+        return b.size / a.size;
+    }
+
+    /**
+     * Krúženie: o koľko sa za posledných windowMs otočil smer pohybu stredu dlane.
+     * Smer sa meria na úsekoch ≥ TURN_SEGMENT_MS; sčítavajú sa zmeny smeru medzi susednými úsekmi.
+     * Krúženie preruší (súčet od nuly): úsek s pomalým pohybom (< minSpeed) — smer stojacej ruky
+     * je len šum; a obrat (zmena smeru > MAX_TURN_STEP) — pri švihu tam a späť by sa inak
+     * obraty o ±180° (znamienko podľa šumu) sčítali do falošného kruhu.
+     * Vstup:  windowMs — dĺžka sledovaného úseku (ms); minSpeed — najmenšia rýchlosť (dlane/s).
+     * Výstup: súčet otočení v radiánoch so znamienkom (podľa smeru krúženia); celý kruh ≈ ±2π.
+     */
+    turning(windowMs, minSpeed) {
+        const n = this.samples.length;
+        if (n < 2) {
+            return 0;
+        }
+        const tEnd = this.samples[n - 1].t;
+        let total = 0;
+        let prevAngle = null; // smer predošlého úseku (null = ešte nebol / krúženie prerušené)
+        let a = null;         // začiatok aktuálneho úseku
+        for (const s of this.samples) {
+            if (tEnd - s.t > windowMs) {
+                continue; // staršie ako sledovaný úsek
+            }
+            if (!a) {
+                a = s;
+                continue;
+            }
+            if (s.t - a.t < TURN_SEGMENT_MS) {
+                continue; // úsek ešte nie je dosť dlhý
+            }
+            const palm = (a.size + s.size) / 2;
+            const dx = (s.center.x - a.center.x) / palm;
+            const dy = (s.center.y - a.center.y) / palm;
+            const speed = Math.hypot(dx, dy) / ((s.t - a.t) / 1000);
+            if (speed >= minSpeed) {
+                const angle = Math.atan2(dy, dx);
+                const step = prevAngle === null ? 0 : wrapAngle(angle - prevAngle);
+                total = Math.abs(step) > MAX_TURN_STEP ? 0 : total + step;
+                prevAngle = angle;
+            } else {
+                total = 0;
+                prevAngle = null;
+            }
+            a = s;
+        }
+        return total;
     }
 }

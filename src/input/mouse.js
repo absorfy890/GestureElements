@@ -12,12 +12,14 @@
 const CHARGE_MS = 400; // ako dlho držať tlačidlo, kým je kúzlo zozbierané (ako päsť pri ruke)
 const LEFT = 0;        // MouseEvent.button: ľavé tlačidlo
 const RIGHT = 2;       //                    pravé tlačidlo
+const ELEMENT_KEYS = { 1: 'fire', 2: 'water' }; // klávesa → živel
 
 /**
  * Myš nad plátnom: poloha (aim) a cast.
  *   ľavé tlačidlo stlačiť → 'charge' (power 0 → 1 za CHARGE_MS), držať → 'aim',
  *   pustiť → 'release' (pustiť počas zberu → 'cancel'),
- *   pravé tlačidlo / Esc / myš mimo plátna → 'cancel'.
+ *   pravé tlačidlo / Esc / myš mimo plátna → 'cancel';
+ *   klávesy 1 / 2 = živel oheň / voda (pri ruke živel určuje gesto zberu, pri myši klávesa).
  * Zámer (this.intent) má rovnaký tvar ako pri GestureRecognizer:
  *   { hand: 'mouse', element, variant, phase, aim: { x, y }, power }; null = necastuje sa.
  */
@@ -29,6 +31,7 @@ export class MouseInput {
         this.pressed = false;  // ľavé tlačidlo je dole (od udalosti, spracuje update)
         this.pressedAt = null; // čas (ms, ako v update) začiatku zberu; null = zber nezačal
         this.cancelRequested = false;
+        this.element = 'fire'; // živel ďalšieho castu (klávesy ELEMENT_KEYS)
 
         element.addEventListener('pointermove', (e) => {
             const r = element.getBoundingClientRect();
@@ -54,6 +57,8 @@ export class MouseInput {
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 this.cancel();
+            } else if (ELEMENT_KEYS[e.key] && !this.casting) {
+                this.element = ELEMENT_KEYS[e.key]; // počas castu sa živel nemení
             }
         });
         element.addEventListener('contextmenu', (e) => e.preventDefault()); // pravé tlačidlo = bez menu
@@ -90,7 +95,7 @@ export class MouseInput {
             this.pressedAt ??= nowMs; // prvý snímok so stlačeným tlačidlom = začiatok zberu
             const power = Math.min(1, (nowMs - this.pressedAt) / CHARGE_MS);
             this.intent = {
-                hand: 'mouse', element: 'fire', variant: 'default',
+                hand: 'mouse', element: this.element, variant: 'default',
                 phase: power < 1 ? 'charge' : 'aim', aim: this.aim, power,
             };
         } else if (this.pressedAt !== null) {

@@ -2,42 +2,32 @@
  * Program:  PG semestrálne zadanie — téma 9: AI a počítačová grafika
  * Modul:    input/gestures.js — rozpoznávanie gest castu (stavový automat)
  * Autor:    Vladyslav Krykun
- * Dátum:    02.11.2026
- * Verzia:   0.1 (V0)
+ * Dátum:    02.11.2026, gestá živlov oddelené 10.12.2026
+ * Verzia:   0.3 (V1)
  * Popis:    Z príznakov jednej ruky (handFeatures.js) rozpoznáva cast kúzla:
  *           zber → mierenie → uvoľnenie, alebo zrušenie. Výstupom je „zámer“ (intent),
  *           nie gesto — efekty a terén nevedia nič o rukách, myš môže dávať tie isté zámery.
  *           Inštancia na ruku (pri dvoch rukách dve inštancie). Nezávisí od Three.js ani MediaPipe.
- *           V0: len oheň (inšpirácia Northern Shaolin z „Avatara“ — priamy prudký úder).
+ *           Automat pozná len spoločnú gramatiku castu; čo je zber a uvoľnenie pre konkrétny
+ *           živel, rozhoduje gesto živlu (fireGesture.js, waterGesture.js). Živel určuje pohyb zberu.
+ *
+ * Rozhranie gesta živlu (nový živel = nová trieda s týmito metódami + zápis do this.gestures):
+ *   element                                          — 'fire' | 'water' | …
+ *   startsCharge(features, motion)                   → true, ak sa začína zber tohto živlu
+ *   chargeProgress(nowMs, startMs, features, motion) → 0..1 (1 = zozbierané), null = zrušenie
+ *   startAim(nowMs)                                  — začiatok mierenia (vynulovať pamäť gesta)
+ *   aimResult(nowMs, aimStartMs, features, motion)   → 'release' | 'cancel' | null (mieri sa ďalej)
  */
+import { isSwipe } from './handPoses.js';
+import { FireGesture } from './fireGesture.js';
+import { WaterGesture } from './waterGesture.js';
 
-// Prahy podľa meraní 3b (PROGRES.md → Poznámky), s rezervou voči nameranému šumu.
-const FIST_OPEN = 0.25;   // otvorenosť pod touto hodnotou = päsť (namerané 0,00–0,03)
-const STILL_SPEED = 1.5;  // „takmer nehybne“ pri zbere (dlane/s; pokoj ≤ 0,15, pomalý pohyb až 4)
-const CHARGE_MS = 400;    // ako dlho držať päsť, kým je kúzlo zozbierané
-const COOLDOWN_MS = 500;  // po uvoľnení / zrušení sa chvíľu nový zber nezačne (ruka ešte doznieva)
-
-// Úder ohňa = v krátkom okne (STRIKE_WINDOW_MS) nastane oboje: dlaň sa otvorí z päste
-// a ruka prudko ide ku kamere. Namerané pri údere: hĺbka až +4,2, otvorenosť 0 → 0,94.
-// Samotná zmena tvaru ruky hýbe hĺbkou len do ~1,2, pomalý push do ~1,0.
-const STRIKE_FIST = 0.3;       // „ešte päsť“ (o niečo voľnejšie ako FIST_OPEN — päsť sa pri údere uvoľňuje)
-const STRIKE_OPEN = 0.6;       // „už otvorená dlaň“
-const STRIKE_DEPTH = 2.5;      // rast dlane (ln/s) = prudký pohyb ku kamere
-const STRIKE_WINDOW_MS = 400;  // obe udalosti musia byť najviac takto ďaleko (≈ 6 snímok pri 16/s)
-
-// Švih do strany = zrušenie („striasť“ kúzlo). Pomalý pohyb do strán dával až 4 dlane/s,
-// rýchly švih 10–14 → prah 8 je v strede medzery. Úder ohňa mal do strany najviac 1,7.
-const SWIPE_SPEED = 8;
-
-// Vyhasnutie = zrušenie: dlaň počas mierenia otvorená dlhšie ako FADE_MS bez úderu („oheň v pästi
-// zhasol“). Nie hneď po otvorení: pri údere sa dlaň niekedy otvorí o snímku-dve skôr, než ruka
-// vyrazí ku kamere → FADE_MS = STRIKE_WINDOW_MS, aby sa úder stihol rozpoznať.
-const FADE_MS = STRIKE_WINDOW_MS;
+const COOLDOWN_MS = 500; // po uvoľnení / zrušení sa chvíľu nový zber nezačne (ruka ešte doznieva)
 
 /**
  * Stavy automatu (this.state):
  *   'idle'     — nič sa nedeje (aj počas COOLDOWN_MS po konci castu);
- *   'charging' — ruka drží gesto zberu, power rastie 0 → 1;
+ *   'charging' — ruka robí gesto zberu niektorého živlu, power rastie 0 → 1;
  *   'aiming'   — kúzlo je pripravené, ruka mieri; čaká sa na uvoľnenie alebo zrušenie.
  * Zámer (this.intent), alebo null v stave 'idle':
  *   { hand, element, variant, phase: 'charge'|'aim'|'release'|'cancel', aim: { x, y }, power }
@@ -55,16 +45,16 @@ export class GestureRecognizer {
         this.frameWidth = frameWidth;
         this.frameHeight = frameHeight;
 
+        // Gestá živlov — vlastné inštancie pre túto ruku (pamäť gesta nie je zdieľaná medzi rukami).
+        // Poradie = prednosť, ak by sa naraz začali dva zbery.
+        this.gestures = [new FireGesture(), new WaterGesture()];
+        this.active = null;            // gesto práve prebiehajúceho castu
+
         this.state = 'idle';
+        this.power = 0;                // ako ďaleko je zber (0..1)
         this.intent = null;
         this.stateStart = 0;           // kedy (ms) začal aktuálny stav
         this.cooldownUntil = -Infinity; // do kedy (ms) sa nový zber nezačne
-
-        // Pamäť pre úder (len v stave 'aiming'): kedy bola ruka naposledy päsťou
-        // a kedy naposledy prudko išla ku kamere.
-        this.lastFistMs = -Infinity;
-        this.lastPushMs = -Infinity;
-        this.openSinceMs = null; // odkedy je dlaň pri mierení otvorená (null = nie je)
     }
 
     /**
@@ -72,7 +62,7 @@ export class GestureRecognizer {
      * Vstup:  nowMs      — čas v ms;
      *         trackState — 'tracking' | 'holding' | 'lost' (HandTracker.state);
      *         features   — príznaky posledného snímku s rukou (snapshotFeatures), alebo null;
-     *         motion     — HandMotion tejto ruky (rýchlosť, hĺbka).
+     *         motion     — HandMotion tejto ruky (rýchlosť, hĺbka, krúženie).
      * Výstup: zámer, ak sa v tomto kroku zmenila fáza (na výpis / efekty), inak null.
      *         Aktuálny zámer je vždy v this.intent.
      */
@@ -105,35 +95,53 @@ export class GestureRecognizer {
     step(nowMs, features, motion) {
         switch (this.state) {
             case 'idle':
-                if (nowMs >= this.cooldownUntil && this.isChargeGesture(features, motion)) {
-                    this.enter(nowMs, 'charging');
+                if (nowMs >= this.cooldownUntil) {
+                    this.tryStartCharge(nowMs, features, motion);
                 }
                 break;
-
             case 'charging':
-                if (!this.isChargeGesture(features, motion)) {
-                    this.finish(nowMs, 'cancel'); // päsť povolená skôr, než sa kúzlo zozbieralo
-                } else if (nowMs - this.stateStart >= CHARGE_MS) {
-                    this.enter(nowMs, 'aiming');
-                    this.lastFistMs = nowMs; // mierenie začína v päsť
-                    this.lastPushMs = -Infinity;
-                    this.openSinceMs = null;
-                }
+                this.stepCharge(nowMs, features, motion);
                 break;
-
             case 'aiming':
-                this.rememberStrikeParts(nowMs, features, motion);
-                if (this.isCancelGesture(motion)) {
-                    this.finish(nowMs, 'cancel');
-                } else if (this.isReleaseGesture(nowMs, features)) {
-                    this.finish(nowMs, 'release');
-                } else if (this.isFaded(nowMs)) {
-                    this.finish(nowMs, 'cancel'); // päsť sa pomaly povolila → oheň zhasol
-                }
+                this.stepAim(nowMs, features, motion);
                 break;
         }
         if (this.state !== 'idle') {
-            this.updateIntent(nowMs, features);
+            this.updateIntent(features);
+        }
+    }
+
+    /** Idle: ak niektoré gesto živlu začína zber, stane sa aktívnym → 'charging'. */
+    tryStartCharge(nowMs, features, motion) {
+        const gesture = this.gestures.find((g) => g.startsCharge(features, motion));
+        if (gesture) {
+            this.active = gesture;
+            this.power = 0;
+            this.enter(nowMs, 'charging');
+        }
+    }
+
+    /** Zber: postup podľa gesta; null = zrušenie, 1 = zozbierané → 'aiming'. */
+    stepCharge(nowMs, features, motion) {
+        const progress = this.active.chargeProgress(nowMs, this.stateStart, features, motion);
+        if (progress === null) {
+            this.finish(nowMs, 'cancel');
+            return;
+        }
+        this.power = progress;
+        if (progress >= 1) {
+            this.enter(nowMs, 'aiming');
+            this.active.startAim(nowMs);
+        }
+    }
+
+    /** Mierenie: švih do strany ruší cast každého živlu; inak rozhodne gesto živlu. */
+    stepAim(nowMs, features, motion) {
+        const result = isSwipe(motion)
+            ? 'cancel'
+            : this.active.aimResult(nowMs, this.stateStart, features, motion);
+        if (result) {
+            this.finish(nowMs, result);
         }
     }
 
@@ -156,69 +164,19 @@ export class GestureRecognizer {
     }
 
     /**
-     * Zámer podľa aktuálneho stavu: fáza, kam sa mieri, sila.
-     * Vstup: nowMs; features — príznaky snímku. Výstup: žiadny (nastaví this.intent).
+     * Zámer podľa aktuálneho stavu: živel, fáza, kam sa mieri, sila.
+     * Vstup: features — príznaky snímku. Výstup: žiadny (nastaví this.intent).
      */
-    updateIntent(nowMs, features) {
+    updateIntent(features) {
         const charging = this.state === 'charging';
         this.intent = {
             hand: this.hand,
-            element: 'fire',
+            element: this.active.element,
             variant: 'default',
             phase: charging ? 'charge' : 'aim',
             // Zrkadlenie x → 1 − x: používateľ vidí seba ako v zrkadle, ruka doprava = mieri doprava.
             aim: { x: 1 - features.center.x / this.frameWidth, y: features.center.y / this.frameHeight },
-            power: charging ? Math.min(1, (nowMs - this.stateStart) / CHARGE_MS) : 1,
+            power: charging ? this.power : 1,
         };
-    }
-
-    // ----------------------------------------------------------------
-    // Detektory gest (vstup: príznaky; výstup: true / false)
-    // ----------------------------------------------------------------
-
-    /** Zber ohňa: päsť, takmer nehybne. */
-    isChargeGesture(features, motion) {
-        return features.openness < FIST_OPEN && motion.velocity.speed < STILL_SPEED;
-    }
-
-    /**
-     * Zapamätá si časti úderu z aktuálneho snímku: či je ruka ešte päsť a či prudko ide ku kamere.
-     * Obe časti nastávajú v rôznych snímkach (poradie sa líši podľa človeka) → pamätá sa čas každej.
-     * Vstup: nowMs, features, motion. Výstup: žiadny.
-     */
-    rememberStrikeParts(nowMs, features, motion) {
-        if (features.openness < STRIKE_FIST) {
-            this.lastFistMs = nowMs;
-        }
-        if (motion.depthRate > STRIKE_DEPTH) {
-            this.lastPushMs = nowMs;
-        }
-        // Otvorená dlaň: zapamätať začiatok (??= nastaví len prvýkrát); inak vynulovať.
-        if (features.openness > STRIKE_OPEN) {
-            this.openSinceMs ??= nowMs;
-        } else {
-            this.openSinceMs = null;
-        }
-    }
-
-    /** Vyhasnutie: dlaň je pri mierení otvorená dlhšie ako FADE_MS (a úder neprišiel). */
-    isFaded(nowMs) {
-        return this.openSinceMs !== null && nowMs - this.openSinceMs > FADE_MS;
-    }
-
-    /**
-     * Uvoľnenie ohňa: dlaň je teraz otvorená a v posledných STRIKE_WINDOW_MS bola ruka
-     * ešte päsťou aj prudko išla ku kamere. Samotné otvorenie (bez pohybu) ani samotný
-     * pohyb ku kamere (bez päste, napr. push vody) úder nie sú.
-     */
-    isReleaseGesture(nowMs, features) {
-        return features.openness > STRIKE_OPEN
-            && nowMs - this.lastFistMs <= STRIKE_WINDOW_MS
-            && nowMs - this.lastPushMs <= STRIKE_WINDOW_MS;
-    }
-
-    /** Zrušenie: prudký švih do strany (doľava aj doprava). */
-    isCancelGesture(motion) {
-        return Math.abs(motion.velocity.x) > SWIPE_SPEED;
     }
 }

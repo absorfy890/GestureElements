@@ -59,6 +59,26 @@ scéna a sledovanie ruky (model sa zahreje), gestá sa zapnú až po „Pokračo
 Úlohy 9. týždňa splnené (s oneskorením). Ďalej 10. týždeň: voda (gesto kruh → push, `fx/water`,
 vlhkosť, voda hasí oheň).
 
+## Turbo plán 10.–14.12.2026 (dohodnuté 10.12.) — platí namiesto tabuľky nižšie
+Ukážka na cvičení 15.12. (vlastný notebook, ~5 min + otázky), predtermín skúšky 17.12. → finálny zip
+najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý večer prehodnotiť ďalšie dni.
+Úlohy vo FlowSavvy (zoznam „TUKE PG“, „PG Deň N: …“).
+- **Deň 1 (št 10.):** gesto vody (kruh → push); `fx/water` (guľa + špliechy); veličina „voda“ v bunke,
+  stekanie do nížin, viditeľné kaluže, vysychanie; dokumentácia.
+- **Deň 2 (pi 11.):** šírenie ohňa, mokré nehorí, voda hasí, oheň suší vodu → para; krátery podľa
+  materiálu (piesok hlbšie, skala plytko + úlomky); dokumentácia.
+- **Deň 3 (so 12.):** stromy (InstancedMesh na lese; koruna mokne; horia → rozpadnú sa na popol
+  = dissolve shader + častice; ohnivá guľa strom zvalí, na svahu sa kotúľa — bez fyz. knižnice);
+  vzhľad (obloha, hmla, bloom, hladina vody); dokumentácia.
+- **Deň 4 (ne 13.):** druhá ruka = sila 0..1 (spojitá; oheň: červená → biela → modrastá, väčší, horúcejší;
+  voda: séria kvapiek po jednej dráhe, 0 = jedna veľká guľa, 1 = tenký rýchly prúd, od ~0,7 reže stromy);
+  ruka, ktorá začala cast = kúzelník, druhá = modifikátor; myš: koliesko = sila; GUI (čas, presety
+  kvality, reset terénu s potvrdením, skryť náhľad/dráhu); dokumentácia.
+- **Deň 5 (po 14.):** čistenie kódu (Pokyny), dokumentácia → 3 PDF (používateľská, systémová, zdrojové
+  texty; titulná strana, diagramy, snímky), zip, test u kamaráta, scenár ukážky + plán B myšou.
+- Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
+- Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.
+
 ## Rozsah (minimum → ideál)
 - **V0 — spike:** kamera + hand tracking, 21 bodov na obrazovke; rovná zem v Three.js. Poistka.
 - **V1 — minimum:** terén (statická heightmap); jedna ruka; oheň a voda; cast (štart → náhľad
@@ -127,6 +147,29 @@ vody (push bez kruhu) → jednoduchšie častice. Čo nie je v tabuľke, je ide�
    - ~~3c `src/input/gestures.js` — stavový automat castu (oheň), výpis stavu.~~ (02.11.)
 4. ~~Rovná zem + kurzor ruky ako raycast na zem.~~ (07.11.)
 5. ~~Založiť kostru dokumentácie (`docs/`).~~ (01.11., spolu s 2.7)
+
+## Anki anotácie (export 24.11.2026) — SPRACOVANÉ 28.11.2026 (fronta nižšie je archív)
+Stav: všetkých 36 anotácií rozobraných so študentom; kolóda prebudovaná (`TUKE__PG_zadanie.apkg`, 63 kariet,
+záloha starej verzie `..._2026-11-28_prev.apkg`). Vysvetlenia = nový blok „Vysvetlenie“ v kartách
+(`anki-out/src_zadanie/anotacie_doplnky.py`); prekreslené diagramy `tok-dat`, `balistika`, nový `zrkadlenie`;
+zmazané karty `vrstvy`, `hranice`, `odovzdanie` (v Anki ich treba zmazať ručne — import nemaže).
+Build: `genanki` nie je v systémovom Pythone → venv v scratchpade (`pip install genanki`).
+Zostáva (voliteľné): `groundFuel` (terrain.js) — rozbor nebol; karty `pg-z-a-intent` a spol. sú v súlade s kódom.
+Zdroj: pole `Anotacia` v kolóde `TUKE::PG::Zadanie::*` (36 kariet z 325); generátor kariet:
+`lessons_material/PG/anki-out/src_zadanie/` (`cards_zadanie.py`, `code_snippets.py`, `make_images.py`).
+Postup: po skupinách; po spracovaní doplniť „Viac“ v karte a znovu zostaviť kolódu.
+- **Zmazať (3):** `pg-z-a-vrstvy`, `pg-z-g-hranice`, `pg-z-g-odovzdanie` (nie sú k obhajobe).
+- **Aktualizovať slajd/kartu (3):** `pg-z-a-moduly` (+ úryvky kódu: ako prebieha render), `pg-z-e-balistika`
+  (slajd zastaraný), `pg-z-b-zrkadlenie` (mapa: čo je kde zrkadlené / nezrkadlené).
+- **Krátke vysvetlenie (~22):** facingMode / `createElement('video')`, CDN + prečo nie z node_modules, `|| 1`,
+  prečo body 0-5-9-17 (nie 13), `-2` v `heightAt`, `GROUND_SIZE` vs. segmenty + os z, rotácia geometrie,
+  NDC / aim / unproject, `frustumCulled` + `needsUpdate`, `clone()` v kotve, `??=` + spread `{...intent}`,
+  `lastShot`, `castResult` + smer častíc ohnivej gule, `i * 3` + `aLife`/`aSize`, `enableDamping`,
+  HiDPI / antialias / `PCFShadowMap`, tieňová kamera, štvorec vs. kruh v `addAround`, kúdol + `burnt[i] = max(...)`.
+  `pg-z-f-svetla`: anotácia nehovorí, ktorý riadok — doopýtať sa.
+- **Podrobný rozbor funkcie / súboru (~10):** `LightHint.update`, `GestureRecognizer` (stavy vs. fázy),
+  úder (`openSinceMs`), rýchlosť (prečo 150 ms), `normalAt`, `make-heightmap.js`, `fx/fire.js` (shader),
+  `ParticleSystem.update`, `GroundView.update`, `GroundState.update`.
 
 ## Otvorené otázky na cvičiaceho
 Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí Three.js + Vite;
@@ -262,4 +305,10 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   zmizne, scéna beží). V paneli je kamera blokovaná → stav ostane „Načítavam…“; skutočnú kameru
   a zapnutie gest po zatvorení overí študent. Učiteľ (meno) v About zatiaľ chýba — doplniť.
   Necommitnuté — commituje študent.
+- 24.11.2026 — export Anki (kolóda `TUKE::PG::Zadanie`): 36 kariet s anotáciami študenta roztriedených
+  do fronty (sekcia „Anki anotácie“).
+- 24.–28.11.2026 — anotácie rozobrané postupne (tok dát: kamera → ruka → gestá → terén → mierenie → scéna →
+  stav zeme); študent dostal vysvetlenie ku každej (stav vs. fáza automatu, zrkadlenie, NDC/unproject,
+  normalAt, častice, shader ohňa, GroundState/GroundView, kúdol). Kód projektu sa nemenil. Kolóda
+  prebudovaná; pred importom treba mať v Anki zálohu — „Update notes“ prepíše aj pole Anotacia (vymaže ho).
 

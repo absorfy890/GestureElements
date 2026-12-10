@@ -23,8 +23,9 @@ const INFO = {
 };
 
 const CONTROLS = [
-    ['Ruka', 'päsť a chvíľu podržať = zber · pohyb päsťou = mierenie · úder ku kamere s otvorením dlane = výstrel · švih do strany / otvorená dlaň / ruka mimo záberu = zrušenie'],
-    ['Myš', 'držať ľavé tlačidlo = zber a mierenie · pustiť = výstrel · pravé tlačidlo alebo Esc = zrušenie'],
+    ['Oheň (ruka)', 'päsť a chvíľu podržať = zber · pohyb päsťou = mierenie · úder ku kamere s otvorením dlane = výstrel · švih do strany / pomaly otvorená dlaň / ruka mimo záberu = zrušenie'],
+    ['Voda (ruka)', 'kruh otvorenou dlaňou = zber · pohyb dlaňou = mierenie · push dlaňou ku kamere = výstrel · švih do strany / päsť / ruka mimo záberu = zrušenie'],
+    ['Myš', '1 / 2 = oheň / voda · držať ľavé tlačidlo = zber a mierenie · pustiť = výstrel · pravé tlačidlo alebo Esc = zrušenie'],
     ['Kamera', 'ťahanie pravým tlačidlom = otáčanie · koliesko = priblíženie'],
 ];
 

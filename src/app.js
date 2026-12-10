@@ -22,6 +22,7 @@ import { LightHint } from './ui/lightHint.js';
 
 const CAST_RESULT_MS = 1000; // ako dlho ukazovať v náhľade výsledok castu (výstrel / zrušené)
 const CAMERA_FRAME_MS = 1000 / 30; // trvanie jedného snímku kamery pri 30 snímkach/s
+const ELEMENT_ICON = { fire: '🔥', water: '💧' }; // živel v texte náhľadu a panela výkonu
 const MAX_DT = 0.1; // najdlhší krok simulácie (s) — po skrytí karty by inak stav „preskočil“ dlhý čas
 
 export class App {
@@ -136,10 +137,14 @@ export class App {
             p.t += dt;
             if (p.t < p.time) {
                 trajectoryAt(p.start, p.velocity, p.gravity, p.t, pos);
-                this.fire.fireball(pos, p.power, dt); // V1: jediný živel s letom je oheň
+                if (p.element === 'fire') {
+                    this.fire.fireball(pos, p.power, dt);
+                } // voda: efekt letu príde s fx/water
                 return true;
             }
-            this.fire.burst(p.impact, p.power);
+            if (p.element === 'fire') {
+                this.fire.burst(p.impact, p.power);
+            }
             this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
             return false; // dopadlo → zo zoznamu preč
         });
@@ -190,6 +195,7 @@ export class App {
         } else {
             lines.push('Ruka   — (myš)');
         }
+        lines.push(`Myš    ${ELEMENT_ICON[this.mouse.element]} (klávesy 1 / 2)`);
         this.perf.show(lines);
     }
 
@@ -281,7 +287,7 @@ export class App {
             this.projectiles.push({ ...this.lastShot, element: event.element, power: event.power, t: 0 });
         }
         if (event.phase === 'release' || event.phase === 'cancel') {
-            this.castResult = { phase: event.phase, until: timestamp + CAST_RESULT_MS };
+            this.castResult = { phase: event.phase, element: event.element, until: timestamp + CAST_RESULT_MS };
         }
     }
 
@@ -291,15 +297,18 @@ export class App {
      */
     castLine(timestamp) {
         const intent = this.gestures?.intent;
+        const icon = ELEMENT_ICON[intent?.element];
         if (intent?.phase === 'charge') {
             const bars = Math.round(intent.power * 5);
-            return `cast  🔥 zber ${'█'.repeat(bars)}${'░'.repeat(5 - bars)}`;
+            return `cast  ${icon} zber ${'█'.repeat(bars)}${'░'.repeat(5 - bars)}`;
         }
         if (intent?.phase === 'aim') {
-            return `cast  🔥 mieri x${intent.aim.x.toFixed(2)} y${intent.aim.y.toFixed(2)}`;
+            return `cast  ${icon} mieri x${intent.aim.x.toFixed(2)} y${intent.aim.y.toFixed(2)}`;
         }
         if (this.castResult && timestamp < this.castResult.until) {
-            return this.castResult.phase === 'release' ? 'cast  🔥 VÝSTREL!' : 'cast  ✖ zrušené';
+            return this.castResult.phase === 'release'
+                ? `cast  ${ELEMENT_ICON[this.castResult.element]} VÝSTREL!`
+                : 'cast  ✖ zrušené';
         }
         return 'cast  —';
     }

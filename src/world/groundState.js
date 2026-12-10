@@ -13,6 +13,7 @@
 // Dopad podľa živlu: ktorú veličinu mení, polomer (jednotky scény) a koľko pridá v strede.
 const HIT = {
     fire: { field: 'heat', radius: 1.5, amount: 1 },
+    water: { field: 'moisture', radius: 2, amount: 1 },
 };
 // Pravidlá: o koľko veličina klesne za sekundu.
 const COOL_RATE = 0.1; // teplo: z 1 na 0 za 10 s
@@ -107,7 +108,7 @@ export class GroundState {
 
     /**
      * Dopad kúzla na zem.
-     * Vstup: element — živel ('fire'), x, z — miesto dopadu (svet),
+     * Vstup: element — živel ('fire' | 'water'), x, z — miesto dopadu (svet),
      *        power — sila kúzla 0..1 (intent.power). Výstup: žiadny.
      */
     hit(element, x, z, power = 1) {
