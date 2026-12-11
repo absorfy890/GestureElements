@@ -27,9 +27,13 @@ const SPLASH_PUSH = 0.7;
 // hladín za sekundu; FLOW_STEP_MAX drží výpočet stabilný (4 susedia · 0,12 < 0,5 → bez kmitania).
 const FLOW_RATE = 2;
 const FLOW_STEP_MAX = 0.12;
+// Na strmom svahu je rozdiel hladín veľký a bunka by za snímok poslala všetku vodu nad vrstvou
+// (voda by preskočila bunku za snímok bez ohľadu na FLOW_RATE a na FPS). OUTFLOW_MAX = najviac
+// takýto podiel vody nad vrstvou za sekundu → rýchlosť na strmine, rovnaká pri každom FPS.
+const OUTFLOW_MAX = 12;
 // Tenká vrstva vody ostane „prilepená“ na povrchu; ďalej tečie len to, čo je nad ňou. Bunka sa
 // teda musí najprv namočiť, až potom voda postúpi → čelo potoka sa plazí, neskočí cez celý svah.
-const WET_FILM = 0.01;
+const WET_FILM = 0.005;
 const WATER_MAX = 1;          // najväčšia hĺbka vody v bunke (jednotky scény)
 // Prúd (na zobrazenie potoka): kam a koľko vody z bunky odteká, vyhladené v čase (FLOW_SMOOTH/s),
 // aby smer a sila nepreskakovali zo snímky na snímku.
@@ -214,6 +218,7 @@ export class GroundState {
     flowWater(dt) {
         const { width, height, water, elevation, flowDelta, flowX, flowZ, stepFlowX, stepFlowZ } = this;
         const k = Math.min(FLOW_RATE * dt, FLOW_STEP_MAX);
+        const outflow = Math.min(1, OUTFLOW_MAX * dt); // podiel vody nad vrstvou, ktorý smie bunka poslať
         const smooth = 1 - Math.exp(-FLOW_SMOOTH * dt);
         const neighbors = [0, 0, 0, 0];
         const dirX = [0, 0, 0, 0]; // smer k susedovi (−1, 0, +1)
@@ -243,8 +248,8 @@ export class GroundState {
                     total += drops[n];
                 }
                 if (total > 0) {
-                    // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac vodu nad vrstvou.
-                    const scale = Math.min(k, movable / total);
+                    // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac podiel vody nad vrstvou.
+                    const scale = Math.min(k, (movable * outflow) / total);
                     for (let n = 0; n < count; n++) {
                         const flow = drops[n] * scale;
                         flowDelta[neighbors[n]] += flow;

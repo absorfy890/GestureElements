@@ -17,7 +17,7 @@ import { waterShadeGLSL } from '../fx/waterShading.js';
 const ABOVE_GROUND = 0.01;    // hladina kúsok nad zemou → nebliká so zemou (z-fighting)
 const BELOW_GROUND = 0.05;    // suchý vrchol ďaleko od vody sa schová pod zem
 const VISIBLE_DEPTH = { from: 0.0005, to: 0.02 }; // stojaca voda: od akej hĺbky ju vidno
-const VISIBLE_FLOW = { from: 0.15, to: 0.5 };     // tečúca voda: od akej sily prúdu ju vidno (kaluž ~0,1)
+const VISIBLE_FLOW = { from: 0.1, to: 0.5 };     // tečúca voda: od akej sily prúdu ju vidno (kaluž ~0,1)
 const WAVE_NORMAL = 6;        // zosilnenie sklonu vlny v normále (vlny sú nízke, odlesk ich ukáže)
 // Vlna z dopadu: polomer (bunky) a hĺbka vtlačenia na silu 1.
 const RIPPLE_RADIUS = 2.5;
@@ -79,7 +79,7 @@ const fragmentShader = /* glsl */ `
             vec2 dir = vFlow / flow;
             float s = dot(vWorld.xz, dir);
             float a = dot(vWorld.xz, vec2(-dir.y, dir.x));
-            float streak = pow(0.5 + 0.5 * sin(s * 4.0 - uTime * 5.0 + sin(a * 2.5) * 0.8), 4.0);
+            float streak = pow(0.5 + 0.5 * sin(s * 4.0 - uTime * 15.0 + sin(a * 2.5) * 0.8), 4.0);
             c.rgb += streak * stream * 0.12;
             c.a = max(c.a, stream * (0.15 + 0.12 * streak));
         }
