@@ -4,7 +4,7 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
  * Verzia:   0.1 (V1)
- * Popis:    Spoločný základ efektov (oheň, neskôr voda): pevný počet častíc v jednom THREE.Points,
+ * Popis:    Spoločný základ efektov (oheň, voda): pevný počet častíc v jednom THREE.Points,
  *           pohyb sa počíta na CPU, vzhľad určuje materiál (vlastný shader) efektu.
  */
 import * as THREE from 'three';
@@ -14,7 +14,7 @@ export class ParticleSystem {
      * @param {THREE.Scene}          scene     scéna, do ktorej sa častice pridajú
      * @param {THREE.ShaderMaterial} material  vzhľad (uniform uPixelScale, atribúty aSize, aLife)
      * @param {number}               capacity  najviac častíc naraz (pri plnej sústave sa prepíše najstaršia)
-     * @param {object}               motion    { buoyancy — zrýchlenie nahor (jednotky/s²),
+     * @param {object}               motion    { buoyancy — zrýchlenie nahor (jednotky/s²; záporné = padá),
      *                                          drag — brzdenie (1/s) }
      */
     constructor(scene, material, capacity, { buoyancy = 0, drag = 0 } = {}) {
@@ -27,11 +27,12 @@ export class ParticleSystem {
         this.positions = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3);
         this.sizes = new THREE.BufferAttribute(new Float32Array(capacity), 1);
         this.lives = new THREE.BufferAttribute(new Float32Array(capacity).fill(1), 1); // 1 = mŕtva
-        for (const a of [this.positions, this.sizes, this.lives]) {
+        // Rýchlosť: počíta sa s ňou na CPU, shader ju môže použiť na stopu (voda), oheň ju ignoruje.
+        this.velocities = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3);
+        for (const a of [this.positions, this.sizes, this.lives, this.velocities]) {
             a.setUsage(THREE.DynamicDrawUsage);
         }
-        // Len na CPU: rýchlosť, vek a dĺžka života.
-        this.velocities = new Float32Array(capacity * 3);
+        // Len na CPU: vek a dĺžka života.
         this.ages = new Float32Array(capacity);
         this.lifetimes = new Float32Array(capacity).fill(1);
 
@@ -39,6 +40,7 @@ export class ParticleSystem {
         geometry.setAttribute('position', this.positions);
         geometry.setAttribute('aSize', this.sizes);
         geometry.setAttribute('aLife', this.lives);
+        geometry.setAttribute('aVelocity', this.velocities);
         this.points = new THREE.Points(geometry, material);
         this.points.frustumCulled = false; // obálka sa neprepočítava → inak by častice mohli zmiznúť
         scene.add(this.points);
@@ -53,9 +55,7 @@ export class ParticleSystem {
         const i = this.next;
         this.next = (i + 1) % this.capacity;
         this.positions.setXYZ(i, position.x, position.y, position.z);
-        this.velocities[i * 3] = velocity.x;
-        this.velocities[i * 3 + 1] = velocity.y;
-        this.velocities[i * 3 + 2] = velocity.z;
+        this.velocities.setXYZ(i, velocity.x, velocity.y, velocity.z);
         this.ages[i] = 0;
         this.lifetimes[i] = lifetime;
         this.sizes.setX(i, size);
@@ -73,7 +73,7 @@ export class ParticleSystem {
         this.points.material.uniforms.uPixelScale.value = viewportHeight / (2 * Math.tan(halfFov));
 
         const pos = this.positions.array;
-        const vel = this.velocities;
+        const vel = this.velocities.array;
         const life = this.lives.array;
         const damping = Math.max(0, 1 - this.drag * dt);
         for (let i = 0; i < this.capacity; i++) {
@@ -93,5 +93,6 @@ export class ParticleSystem {
         this.positions.needsUpdate = true;
         this.lives.needsUpdate = true;
         this.sizes.needsUpdate = true;
+        this.velocities.needsUpdate = true;
     }
 }

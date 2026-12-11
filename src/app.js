@@ -13,8 +13,9 @@ import { createRenderer, createCamera, createScene } from './world/sceneSetup.js
 import { createGround, createHeightSampler, normalAt, groundFuel, GROUND_SIZE, FLAT_SEGMENTS } from './world/terrain.js';
 import { GroundState } from './world/groundState.js';
 import { GroundView } from './world/groundView.js';
-import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, trajectoryAt, handAnchor } from './cast/aim.js';
+import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, trajectoryAt, velocityAt, handAnchor } from './cast/aim.js';
 import { FireFx } from './fx/fire.js';
+import { WaterFx } from './fx/water.js';
 import { MouseInput } from './input/mouse.js';
 import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
 import { snapshotFeatures, HandMotion } from './input/handFeatures.js';
@@ -45,6 +46,7 @@ export class App {
         this.aimCursor = new AimCursor(this.scene);       // kurzor na zemi = miesto dopadu
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
         this.fire = new FireFx(this.scene);               // efekt ohňa (častice)
+        this.water = new WaterFx(this.scene);             // efekt vody (guľa + kvapky)
         this.timer = new THREE.Timer(); // čas medzi snímkami pre animácie (od V1)
         this.hand = null;               // HandTracker; null = bez kamery/modelu → len myš
         this.preview = null;            // HandPreview (náhľad kamery s bodmi); null = bez kamery
@@ -56,7 +58,7 @@ export class App {
         this.gestures = null;           // GestureRecognizer (nastaví main.js, keď je ruka); null = len myš
         this.castResult = null;         // { phase, until } — posledné uvoľnenie / zrušenie na zobrazenie
         this.lastShot = null;           // hod z posledného snímku mierenia { start, velocity, gravity, impact, time } alebo null
-        this.projectiles = [];          // letiace kúzla { element, power, start, velocity, gravity, impact, time, t }
+        this.projectiles = [];          // letiace kúzla { element, power, start, velocity, gravity, impact, time, t, ball (voda) }
 
         // Meranie výkonu: snímky vykreslenia a detekcie ruky za sekundu (cieľ ≥ 30).
         this.renderMeter = new RateMeter();
@@ -114,7 +116,7 @@ export class App {
     }
 
     /**
-     * Efekty: oheň v ruke počas castu ohňa, letiace kúzla, plamene horiacej zeme, pohyb častíc.
+     * Efekty: oheň / voda v ruke počas castu, letiace kúzla, plamene horiacej zeme, pohyb častíc.
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     updateFx(dt) {
@@ -122,9 +124,16 @@ export class App {
         if (intent?.element === 'fire') {
             this.fire.handFlame(handAnchor(this.camera), intent.power, dt);
         }
+        if (intent?.element === 'water') {
+            this.water.handWater(handAnchor(this.camera), intent.power);
+        } else {
+            this.water.hideHandWater();
+        }
         this.updateProjectiles(dt);
         this.fire.groundFlames(this.groundState, this.heightAt, dt);
-        this.fire.update(dt, this.camera, this.renderer.domElement.height);
+        const viewportHeight = this.renderer.domElement.height;
+        this.fire.update(dt, this.camera, viewportHeight);
+        this.water.update(dt, this.camera, viewportHeight);
     }
 
     /**
@@ -133,17 +142,23 @@ export class App {
      */
     updateProjectiles(dt) {
         const pos = new THREE.Vector3();
+        const vel = new THREE.Vector3();
         this.projectiles = this.projectiles.filter((p) => {
             p.t += dt;
             if (p.t < p.time) {
                 trajectoryAt(p.start, p.velocity, p.gravity, p.t, pos);
                 if (p.element === 'fire') {
                     this.fire.fireball(pos, p.power, dt);
-                } // voda: efekt letu príde s fx/water
+                } else {
+                    velocityAt(p.velocity, p.gravity, p.t, vel);
+                    this.water.flyBall(p.ball, pos, vel, dt);
+                }
                 return true;
             }
             if (p.element === 'fire') {
                 this.fire.burst(p.impact, p.power);
+            } else {
+                this.water.splash(p.ball, p.impact, p.power);
             }
             this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
             return false; // dopadlo → zo zoznamu preč
@@ -284,7 +299,11 @@ export class App {
         }
         console.log(`Cast: ${event.phase} (${event.element}, ${event.hand})`);
         if (event.phase === 'release' && this.lastShot) {
-            this.projectiles.push({ ...this.lastShot, element: event.element, power: event.power, t: 0 });
+            const shot = { ...this.lastShot, element: event.element, power: event.power, t: 0 };
+            if (shot.element === 'water') {
+                shot.ball = this.water.launchBall(); // guľa vody je vlastný mesh
+            }
+            this.projectiles.push(shot);
         }
         if (event.phase === 'release' || event.phase === 'cancel') {
             this.castResult = { phase: event.phase, element: event.element, until: timestamp + CAST_RESULT_MS };

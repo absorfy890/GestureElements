@@ -87,6 +87,16 @@ export function trajectoryAt(start, velocity, gravity, t, out = new THREE.Vector
 }
 
 /**
+ * Rýchlosť na dráhe v čase t (derivácia trajectoryAt): vodorovne sa nemení, zvislo ubúda gravitáciou.
+ * Vstup:  velocity — THREE.Vector3 počiatočná rýchlosť, gravity — zrýchlenie nadol (kladné číslo),
+ *         t — čas od štartu (s), out — kam zapísať (nepovinné).
+ * Výstup: THREE.Vector3 rýchlosť (jednotky/s).
+ */
+export function velocityAt(velocity, gravity, t, out = new THREE.Vector3()) {
+    return out.set(velocity.x, velocity.y - gravity * t, velocity.z);
+}
+
+/**
  * Balistická dráha kúzla (trajectoryAt); dopad = prvé miesto, kde dráha klesne pod terén
  * (kopec v ceste ju zastaví).
  * Vstup:  start — THREE.Vector3 začiatok letu, velocity — THREE.Vector3 počiatočná rýchlosť (jednotky/s),

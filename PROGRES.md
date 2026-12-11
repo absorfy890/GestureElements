@@ -74,7 +74,12 @@ najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý ve
   voda: séria kvapiek po jednej dráhe, 0 = jedna veľká guľa, 1 = tenký rýchly prúd, od ~0,7 reže stromy);
   ruka, ktorá začala cast = kúzelník, druhá = modifikátor; myš: koliesko = sila; GUI (čas, presety
   kvality, reset terénu s potvrdením, skryť náhľad/dráhu); dokumentácia.
-- **Deň 5 (po 14.):** čistenie kódu (Pokyny), dokumentácia → 3 PDF (používateľská, systémová, zdrojové
+- **Každý deň na konci (rozhodnutie 11.12.):** refaktoring kódu toho dňa + pripomienky študenta, potom
+  dokumentácia a PROGRES. Ďalší krok sa začína až po commite predchádzajúceho.
+  Otvorené pripomienky (11.12.): presnejšie názvy (napr. `handMaterial` → materiál gule v ruke,
+  `tailVolume` → vracia pomer objemov); vetvenie „oheň / voda“ v app.js nahradiť efektmi živlov
+  so spoločným rozhraním (ako gestá).
+- **Deň 5 (po 14.):** záverečná kontrola kódu (Pokyny), dokumentácia → 3 PDF (používateľská, systémová, zdrojové
   texty; titulná strana, diagramy, snímky), zip, test u kamaráta, scenár ukážky + plán B myšou.
 - Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
 - Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.
