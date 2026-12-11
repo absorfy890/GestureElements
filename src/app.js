@@ -16,6 +16,7 @@ import {
 } from './world/terrain.js';
 import { GroundState } from './world/groundState.js';
 import { GroundView } from './world/groundView.js';
+import { WaterSurface } from './world/waterSurface.js';
 import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, trajectoryAt, velocityAt, handAnchor } from './cast/aim.js';
 import { FireFx } from './fx/fire.js';
 import { WaterFx } from './fx/water.js';
@@ -51,6 +52,7 @@ export class App {
             absorbency: groundAbsorbency(geometry),
         });
         this.groundView = new GroundView(this.ground, this.groundState);
+        this.waterSurface = new WaterSurface(this.scene, this.groundState, this.scene.getObjectByName('sun').position);
         this.aimCursor = new AimCursor(this.scene);       // kurzor na zemi = miesto dopadu
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
         this.fire = new FireFx(this.scene);               // efekt ohňa (častice)
@@ -117,6 +119,7 @@ export class App {
         this.updateFx(dt);
         this.groundState.update(dt);
         this.groundView.update();
+        this.waterSurface.update(dt);
         this.renderer.render(this.scene, this.camera);
 
         this.renderMeter.tick(timestamp);
@@ -165,10 +168,12 @@ export class App {
                 return true;
             }
             normalAt(this.heightAt, p.impact.x, p.impact.z, normal); // špliech od povrchu, nie vždy nahor
+            const puddle = this.groundState.waterAt(p.impact.x, p.impact.z); // dopad do kaluže → väčší špliech
             if (p.element === 'fire') {
                 this.fire.burst(p.impact, normal, p.power);
+                this.water.splashDrops(p.impact, normal, 0, puddle); // len voda z kaluže
             } else {
-                this.water.splash(p.ball, p.impact, normal, p.power);
+                this.water.splash(p.ball, p.impact, normal, p.power, puddle);
             }
             this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
             return false; // dopadlo → zo zoznamu preč

@@ -129,6 +129,20 @@ export class GroundState {
     }
 
     /**
+     * Hĺbka vody na povrchu v bunke najbližšej k bodu.
+     * Vstup: x, z — bod sveta. Výstup: hĺbka (jednotky scény), mimo terénu 0.
+     */
+    waterAt(x, z) {
+        const { col, row } = this.toGrid(x, z);
+        const c = Math.round(col);
+        const r = Math.round(row);
+        if (c < 0 || r < 0 || c >= this.width || r >= this.height) {
+            return 0;
+        }
+        return this.water[r * this.width + c];
+    }
+
+    /**
      * Dopad kúzla na zem.
      * Vstup: element — živel ('fire' | 'water'), x, z — miesto dopadu (svet),
      *        power — sila kúzla 0..1 (intent.power). Výstup: žiadny.

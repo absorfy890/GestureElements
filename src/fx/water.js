@@ -47,6 +47,11 @@ const SPRAY_FADE = 0.15;         // s — po dopade gule kúsky doznejú najnesk
 const SPLASH_COUNT = 80;
 const SPLASH_SPEED = { min: 2, max: 5.5 }; // jednotky/s
 const SPLASH_SIZE = 0.12;
+// Dopad do kaluže: pri hĺbke PUDDLE_FULL a viac pribudne PUDDLE_DROPS-násobok kvapiek a sú
+// o PUDDLE_SPEED rýchlejšie (vyššie); plytšia kaluž úmerne menej.
+const PUDDLE_FULL = 0.15;
+const PUDDLE_DROPS = 1.5;
+const PUDDLE_SPEED = 0.6;
 // Stopa kvapky = kde bola kvapka pred STREAK_TIME s (dlhšia pri rýchlejšej kvapke), najviac
 // STREAK_MAX-násobok veľkosti kvapky.
 const STREAK_TIME = 0.04;
@@ -347,12 +352,12 @@ export class WaterFx {
     }
 
     /**
-     * Dopad: guľa zmizne, jej sprej rýchlo dozneje (ostane pri mieste dopadu), kvapky vyšplechnú
-     * do kužeľa okolo normály povrchu (od zeme, od skaly do strany) a dopadnú.
+     * Dopad gule: guľa zmizne, jej sprej rýchlo dozneje (ostane pri mieste dopadu), kvapky vyšplechnú.
      * Vstup: ball — objekt z launchBall, point — THREE.Vector3 miesto dopadu,
-     *        normal — THREE.Vector3 normála terénu v mieste dopadu, power — sila 0..1. Výstup: žiadny.
+     *        normal — THREE.Vector3 normála terénu v mieste dopadu, power — sila 0..1,
+     *        puddle — hĺbka vody v mieste dopadu (jednotky scény). Výstup: žiadny.
      */
-    splash(ball, point, normal, power) {
+    splash(ball, point, normal, power, puddle) {
         this.scene.remove(ball.mesh);
         ball.mesh.material.dispose(); // vlastný materiál gule (geometria je zdieľaná)
         for (const s of this.spray) {
@@ -360,12 +365,25 @@ export class WaterFx {
                 s.life = Math.min(s.life, s.age + SPRAY_FADE);
             }
         }
+        this.splashDrops(point, normal, power, puddle);
+    }
+
+    /**
+     * Kvapky špliechu do kužeľa okolo normály povrchu (od zeme, od skaly do strany); dopad do kaluže
+     * vyšplechne viac kvapiek a vyššie. Volá sa aj pri dopade ohnivej gule do kaluže (power 0).
+     * Vstup: point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3 normála terénu,
+     *        power — sila gule 0..1, puddle — hĺbka vody v mieste dopadu. Výstup: žiadny.
+     */
+    splashDrops(point, normal, power, puddle) {
+        const extra = Math.min(puddle / PUDDLE_FULL, 1); // 0 = suchá zem, 1 = hlboká kaluž
+        const count = Math.round(SPLASH_COUNT * (power + PUDDLE_DROPS * extra));
+        const speed = (0.6 + 0.4 * power) * (1 + PUDDLE_SPEED * extra);
         // Kužeľ sa skladá okolo osi y a natočí sa tak, aby os y mierila v smere normály.
         const toSurface = new THREE.Quaternion().setFromUnitVectors(UP, normal);
         const dir = new THREE.Vector3();
-        for (let i = 0; i < SPLASH_COUNT; i++) {
+        for (let i = 0; i < count; i++) {
             dir.set(rand(-1, 1), rand(1.2, 2.5), rand(-1, 1)).normalize().applyQuaternion(toSurface)
-                .multiplyScalar(rand(SPLASH_SPEED.min, SPLASH_SPEED.max) * (0.6 + 0.4 * power));
+                .multiplyScalar(rand(SPLASH_SPEED.min, SPLASH_SPEED.max) * speed);
             this.particles.emit(point, dir, rand(0.6, 1.1), SPLASH_SIZE * rand(0.5, 1.2));
         }
     }
