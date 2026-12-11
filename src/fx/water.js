@@ -3,21 +3,23 @@
  * Modul:    fx/water.js — efekt vody
  * Autor:    Vladyslav Krykun
  * Dátum:    10.12.2026
- * Verzia:   0.1 (V1)
+ * Verzia:   0.2 (V1)
  * Popis:    Voda je súdržná (na rozdiel od ohňa z častíc): guľa vody = sféra s vlastným shaderom
- *           (povrch sa chveje, okraj svetlejší — Fresnelov jav, odlesk). Za letu je guľa živá slza
- *           (chvost sa naťahuje a sťahuje) a z jej zadku sa odtrhávajú kúsky tej istej vody
- *           (sprej): letia za guľou (poloha je viazaná na guľu, nie samostatná fyzika), zaostávajú,
- *           snažia sa ju dobehnúť, z nitky sa stiahnu do kvapky, zmenšujú sa a zmiznú. Špliech pri dopade = častice (ParticleSystem) s gravitáciou a stopou.
- *           Voda v ruke počas zberu a mierenia, guľa za letu, špliech pri dopade.
+ *           (povrch sa chveje, farba ako voda na zemi — waterShade). Za letu je guľa slza (dĺžka
+ *           chvosta podľa rýchlosti, objem vody ostáva) a z jej zadku sa odtrhávajú kúsky tej istej
+ *           vody (sprej): letia za guľou (poloha je viazaná na guľu, nie samostatná fyzika),
+ *           zaostávajú, dobiehajú ju, z nitky sa stiahnu do kvapky, zmenšujú sa a zmiznú.
+ *           Špliech pri dopade = častice (ParticleSystem) s gravitáciou a stopou.
+ *           Efekt živlu (rozhranie v cast/projectiles.js): voda v ruke, guľa za letu, špliech;
+ *           navyše špliech z kaluže pri dopade akéhokoľvek kúzla (puddleSplash).
  */
 import * as THREE from 'three';
 import { ParticleSystem } from './particles.js';
 import { waterShadeGLSL } from './waterShading.js';
+import { rand, upToNormal } from './fxMath.js';
 
 const CAPACITY = 2000;   // najviac kvapiek naraz
 const GRAVITY = -9.8;    // kvapky padajú (jednotky/s²)
-const UP = new THREE.Vector3(0, 1, 0);
 
 // Guľa vody: rovnaká v ruke aj za letu (vyletí tá istá guľa, ďalej ju zmenšuje len perspektíva).
 // V ruke rastie so silou (intent.power 0..1) od HAND_MIN-násobku po plný polomer.
@@ -26,7 +28,7 @@ const HAND_MIN = 0.3;
 const BALL_THICKNESS = 0.6;      // „hrúbka“ vody v strede gule pre farbu (prehnaná, guľa je malá)
 const WOBBLE = 0.12;             // ako veľmi sa povrch gule chveje (podiel polomeru)
 // Slza za letu: dĺžka chvosta (uTail) = TAIL_PER_SPEED · rýchlosť, najviac TAIL_MAX. Objem vody sa
-// zachová — čím dlhší chvost, tým menšia hlava (tailVolume). TAIL_NARROW = zúženie špičky (0..1).
+// zachová — čím dlhší chvost, tým menšia hlava (teardropVolumeRatio). TAIL_NARROW = zúženie špičky (0..1).
 const TAIL_PER_SPEED = 0.35;     // pri štartovej rýchlosti vody 15 → chvost ~4
 const TAIL_MAX = 10;
 const TAIL_NARROW = 0.2;
@@ -172,7 +174,7 @@ const dropFragmentShader = /* glsl */ `
  * √(1 − z²) · (1 − TAIL_NARROW·z) a po natiahnutí (z → z + z²·tail) hrúbku dz · (1 + 2z·tail).
  * Vstup: tail — dĺžka chvosta (uTail). Výstup: V(slza) / V(guľa), ≥ 1.
  */
-function tailVolume(tail) {
+function teardropVolumeRatio(tail) {
     const STEPS = 64;
     const narrow = TAIL_NARROW * Math.min(tail, 1);
     let back = 0;
@@ -185,14 +187,6 @@ function tailVolume(tail) {
     return (half + back) / (2 * half);
 }
 
-/**
- * Náhodné číslo v rozsahu.
- * Vstup: a, b — hranice. Výstup: číslo z [a, b).
- */
-function rand(a, b) {
-    return a + Math.random() * (b - a);
-}
-
 export class WaterFx {
     /**
      * @param {THREE.Scene}   scene        scéna, do ktorej sa voda pridá
@@ -200,6 +194,7 @@ export class WaterFx {
      * @param {THREE.Color}   skyColor     farba oblohy (voda ju zboku odráža)
      */
     constructor(scene, sunPosition, skyColor) {
+        this.element = 'water';
         this.scene = scene;
         this.sunDir = sunPosition.clone().normalize();
         this.skyColor = skyColor.clone();
@@ -217,17 +212,17 @@ export class WaterFx {
         });
         this.particles = new ParticleSystem(scene, drops, CAPACITY, { buoyancy: GRAVITY, drag: 0.3 });
 
-        // Gule zdieľajú geometriu a čas chvenia. Guľa v ruke (a sprej) má materiál bez chvosta;
+        // Gule zdieľajú geometriu a čas chvenia. Guľa v ruke (a sprej) má okrúhly materiál (bez chvosta);
         // každá letiaca guľa má vlastný materiál (vlastná dĺžka chvosta podľa jej rýchlosti).
         this.time = { value: 0 };
         this.ballGeometry = new THREE.SphereGeometry(1, 32, 16);
-        this.handMaterial = this.createBallMaterial(0);
-        this.handBall = this.createBall(this.handMaterial); // guľa v ruke (len počas castu vody)
-        this.handBall.visible = false;
+        this.roundMaterial = this.createBallMaterial(0);
+        this.ballInHand = this.createBall(this.roundMaterial); // guľa v ruke (len počas castu vody)
+        this.ballInHand.visible = false;
 
         // Sprej: jeden InstancedMesh pre všetky kúsky (žijú ďalej aj po dopade gule).
         this.spray = [];
-        this.sprayMesh = new THREE.InstancedMesh(this.ballGeometry, this.handMaterial, SPRAY_MAX);
+        this.sprayMesh = new THREE.InstancedMesh(this.ballGeometry, this.roundMaterial, SPRAY_MAX);
         this.sprayMesh.frustumCulled = false; // kúsky sa hýbu, obálka sa neprepočítava
         this.sprayMesh.count = 0;
         this.scene.add(this.sprayMesh);
@@ -266,27 +261,29 @@ export class WaterFx {
 
     /**
      * Voda v ruke počas zberu a mierenia; volá sa v každom snímku castu vody.
-     * Vstup: anchor — THREE.Vector3 kotva ruky (svet), power — 0..1. Výstup: žiadny.
+     * Vstup: anchor — THREE.Vector3 kotva ruky (svet), power — 0..1, dt — krok času (voda ho
+     *        nepotrebuje). Výstup: žiadny.
      */
-    handWater(anchor, power) {
-        this.handBall.visible = true;
-        this.handBall.position.copy(anchor);
-        this.handBall.scale.setScalar(BALL_RADIUS * THREE.MathUtils.lerp(HAND_MIN, 1, power));
+    showInHand(anchor, power, dt) {
+        this.ballInHand.visible = true;
+        this.ballInHand.position.copy(anchor);
+        this.ballInHand.scale.setScalar(BALL_RADIUS * THREE.MathUtils.lerp(HAND_MIN, 1, power));
     }
 
     /** Skryje vodu v ruke (necastuje sa voda). Vstup/výstup: žiadny. */
-    hideHandWater() {
-        this.handBall.visible = false;
+    hideInHand() {
+        this.ballInHand.visible = false;
     }
 
     /**
      * Začiatok letu: nová guľa (slza s vlastným materiálom) pre letiace kúzlo; objem vody je rovnaký
      * ako v ruke (s chvostom je hlava menšia).
-     * Vstup: žiadny. Výstup: { mesh, position, direction, sprayDebt } (uložiť pri strele,
-     *        odovzdať do flyBall / splash). position a direction čítajú kúsky spreja.
+     * Vstup: power — sila 0..1. Výstup: { power, mesh, position, direction, sprayDebt } (odovzdať
+     *        do fly / impact). position a direction čítajú kúsky spreja.
      */
-    launchBall() {
+    launch(power) {
         return {
+            power,
             mesh: this.createBall(this.createBallMaterial(0)),
             position: new THREE.Vector3(),
             direction: new THREE.Vector3(0, 0, 1),
@@ -297,23 +294,23 @@ export class WaterFx {
     /**
      * Guľa za letu: presunie ju, natočí špičkou slzy proti smeru letu, nastaví dĺžku chvosta podľa
      * rýchlosti (hlava sa zmenší tak, aby objem ostal), a odtrhne z nej kúsky spreja.
-     * Vstup: ball — objekt z launchBall, position — THREE.Vector3 poloha, velocity — THREE.Vector3
+     * Vstup: ball — objekt z launch, position — THREE.Vector3 poloha, velocity — THREE.Vector3
      *        rýchlosť (velocityAt), dt — krok času (s). Výstup: žiadny.
      */
-    flyBall(ball, position, velocity, dt) {
+    fly(ball, position, velocity, dt) {
         ball.position.copy(position);
         ball.direction.copy(velocity).normalize();
         ball.mesh.position.copy(position);
         ball.mesh.lookAt(position.x + velocity.x, position.y + velocity.y, position.z + velocity.z); // +z = smer letu
         const tail = Math.min(TAIL_PER_SPEED * velocity.length(), TAIL_MAX);
         ball.mesh.material.uniforms.uTail.value = tail;
-        ball.mesh.scale.setScalar(BALL_RADIUS / Math.cbrt(tailVolume(tail)));
+        ball.mesh.scale.setScalar(BALL_RADIUS / Math.cbrt(teardropVolumeRatio(tail)));
         this.emitSpray(ball, dt);
     }
 
     /**
      * Odtrhne zo zadku gule kúsky spreja (počet podľa SPRAY_RATE a dĺžky snímky).
-     * Vstup: ball — objekt z launchBall (drží „dlh“ kúskov), dt — krok času (s). Výstup: žiadny.
+     * Vstup: ball — objekt z launch (drží „dlh“ kúskov), dt — krok času (s). Výstup: žiadny.
      */
     emitSpray(ball, dt) {
         ball.sprayDebt += SPRAY_RATE * dt; // rate · dt nie je celé číslo
@@ -371,11 +368,10 @@ export class WaterFx {
 
     /**
      * Dopad gule: guľa zmizne, jej sprej rýchlo dozneje (ostane pri mieste dopadu), kvapky vyšplechnú.
-     * Vstup: ball — objekt z launchBall, point — THREE.Vector3 miesto dopadu,
-     *        normal — THREE.Vector3 normála terénu v mieste dopadu, power — sila 0..1,
-     *        puddle — hĺbka vody v mieste dopadu (jednotky scény). Výstup: žiadny.
+     * Vstup: ball — objekt z launch, point — THREE.Vector3 miesto dopadu,
+     *        normal — THREE.Vector3 normála terénu v mieste dopadu. Výstup: žiadny.
      */
-    splash(ball, point, normal, power, puddle) {
+    impact(ball, point, normal) {
         this.scene.remove(ball.mesh);
         ball.mesh.material.dispose(); // vlastný materiál gule (geometria je zdieľaná)
         for (const s of this.spray) {
@@ -383,21 +379,29 @@ export class WaterFx {
                 s.life = Math.min(s.life, s.age + SPRAY_FADE);
             }
         }
-        this.splashDrops(point, normal, power, puddle);
+        this.emitSplash(point, normal, Math.round(SPLASH_COUNT * ball.power), 0.6 + 0.4 * ball.power);
     }
 
     /**
-     * Kvapky špliechu do kužeľa okolo normály povrchu (od zeme, od skaly do strany); dopad do kaluže
-     * vyšplechne viac kvapiek a vyššie. Volá sa aj pri dopade ohnivej gule do kaluže (power 0).
+     * Špliech vody z kaluže pri dopade akéhokoľvek kúzla (voda, oheň): čím hlbšia kaluž,
+     * tým viac kvapiek a vyššie.
      * Vstup: point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3 normála terénu,
-     *        power — sila gule 0..1, puddle — hĺbka vody v mieste dopadu. Výstup: žiadny.
+     *        depth — hĺbka vody v mieste dopadu (jednotky scény). Výstup: žiadny.
      */
-    splashDrops(point, normal, power, puddle) {
-        const extra = Math.min(puddle / PUDDLE_FULL, 1); // 0 = suchá zem, 1 = hlboká kaluž
-        const count = Math.round(SPLASH_COUNT * (power + PUDDLE_DROPS * extra));
-        const speed = (0.6 + 0.4 * power) * (1 + PUDDLE_SPEED * extra);
+    puddleSplash(point, normal, depth) {
+        const extra = Math.min(depth / PUDDLE_FULL, 1); // 0 = suchá zem, 1 = hlboká kaluž
+        this.emitSplash(point, normal, Math.round(SPLASH_COUNT * PUDDLE_DROPS * extra),
+            0.6 * (1 + PUDDLE_SPEED * extra));
+    }
+
+    /**
+     * Kvapky špliechu do kužeľa okolo normály povrchu (od zeme nahor, od skaly do strany).
+     * Vstup: point — THREE.Vector3 miesto, normal — THREE.Vector3 normála terénu, count — počet
+     *        kvapiek, speed — násobok rýchlosti SPLASH_SPEED. Výstup: žiadny.
+     */
+    emitSplash(point, normal, count, speed) {
         // Kužeľ sa skladá okolo osi y a natočí sa tak, aby os y mierila v smere normály.
-        const toSurface = new THREE.Quaternion().setFromUnitVectors(UP, normal);
+        const toSurface = upToNormal(normal);
         const dir = new THREE.Vector3();
         for (let i = 0; i < count; i++) {
             dir.set(rand(-1, 1), rand(1.2, 2.5), rand(-1, 1)).normalize().applyQuaternion(toSurface)

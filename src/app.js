@@ -3,13 +3,14 @@
  * Modul:    app.js — trieda App
  * Autor:    Vladyslav Krykun
  * Dátum:    31.10.2026
- * Verzia:   0.1 (V0)
- * Popis:    Drží renderer, scénu, kameru a ovládanie kamery myšou;
- *           riadi vykresľovaciu slučku a zmenu veľkosti okna.
+ * Verzia:   0.2 (V1)
+ * Popis:    Poskladá aplikáciu (scéna, terén a jeho stav, efekty živlov, letiace kúzla, vstup
+ *           rukou a myšou, ovládanie kamery) a riadi vykresľovaciu slučku a zmenu veľkosti okna.
+ *           Živly nerozlišuje: efekty majú spoločné rozhranie (cast/projectiles.js).
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createRenderer, createCamera, createScene } from './world/sceneSetup.js';
+import { createRenderer, createCamera, createScene, SKY_COLOR, SUN_POSITION } from './world/sceneSetup.js';
 import {
     createGround, createHeightSampler, normalAt, groundFuel, groundElevation, groundAbsorbency,
     GROUND_SIZE, FLAT_SEGMENTS,
@@ -17,17 +18,14 @@ import {
 import { GroundState } from './world/groundState.js';
 import { GroundView } from './world/groundView.js';
 import { WaterSurface } from './world/waterSurface.js';
-import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, trajectoryAt, velocityAt, handAnchor } from './cast/aim.js';
+import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, handAnchor } from './cast/aim.js';
+import { Projectiles } from './cast/projectiles.js';
 import { FireFx } from './fx/fire.js';
 import { WaterFx } from './fx/water.js';
 import { MouseInput } from './input/mouse.js';
+import { HandInput, ELEMENT_ICON } from './input/handInput.js';
 import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
-import { snapshotFeatures, HandMotion } from './input/handFeatures.js';
-import { LightHint } from './ui/lightHint.js';
 
-const CAST_RESULT_MS = 1000; // ako dlho ukazovať v náhľade výsledok castu (výstrel / zrušené)
-const CAMERA_FRAME_MS = 1000 / 30; // trvanie jedného snímku kamery pri 30 snímkach/s
-const ELEMENT_ICON = { fire: '🔥', water: '💧' }; // živel v texte náhľadu a panela výkonu
 const MAX_DT = 0.1; // najdlhší krok simulácie (s) — po skrytí karty by inak stav „preskočil“ dlhý čas
 
 export class App {
@@ -52,33 +50,27 @@ export class App {
             absorbency: groundAbsorbency(geometry),
         });
         this.groundView = new GroundView(this.ground, this.groundState);
-        this.waterSurface = new WaterSurface(this.scene, this.groundState,
-            this.scene.getObjectByName('sun').position, this.scene.background);
+        this.waterSurface = new WaterSurface(this.scene, this.groundState, SUN_POSITION, SKY_COLOR);
         this.aimCursor = new AimCursor(this.scene);       // kurzor na zemi = miesto dopadu
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
-        this.fire = new FireFx(this.scene);               // efekt ohňa (častice)
-        this.water = new WaterFx(this.scene, this.scene.getObjectByName('sun').position, this.scene.background);             // efekt vody (guľa + kvapky)
+        // Efekty živlov podľa názvu živlu v zámere (spoločné rozhranie, cast/projectiles.js).
+        this.effects = {
+            fire: new FireFx(this.scene, this.groundState, this.heightAt),
+            water: new WaterFx(this.scene, SUN_POSITION, SKY_COLOR),
+        };
+        this.projectiles = new Projectiles(this.effects, {
+            groundState: this.groundState, waterSurface: this.waterSurface, heightAt: this.heightAt,
+        });
         this.timer = new THREE.Timer(); // čas medzi snímkami pre animácie (od V1)
-        this.hand = null;               // HandTracker; null = bez kamery/modelu → len myš
-        this.preview = null;            // HandPreview (náhľad kamery s bodmi); null = bez kamery
-        this.lastHandState = null;      // stav ruky v minulom snímku (na výpis zmeny)
-        this.handDelegate = null;       // 'GPU' | 'CPU' — kde beží model ruky (na zobrazenie)
-        this.handFeatures = null;       // príznaky posledného snímku s rukou (snapshotFeatures); null = bez ruky
-        this.handMotion = new HandMotion(); // história pohybu ruky (V1: jedna ruka → jedna inštancia)
-        this.recorder = null;           // FeatureRecorder (len vo vývojovom režime, nastaví main.js)
-        this.gestures = null;           // GestureRecognizer (nastaví main.js, keď je ruka); null = len myš
-        this.castResult = null;         // { phase, until } — posledné uvoľnenie / zrušenie na zobrazenie
         this.lastShot = null;           // hod z posledného snímku mierenia { start, velocity, gravity, impact, time } alebo null
-        this.projectiles = [];          // letiace kúzla { element, power, start, velocity, gravity, impact, time, t, ball (voda) }
 
-        // Meranie výkonu: snímky vykreslenia a detekcie ruky za sekundu (cieľ ≥ 30).
+        // Meranie výkonu: snímky vykreslenia za sekundu (cieľ ≥ 30); detekciu ruky meria HandInput.
         this.renderMeter = new RateMeter();
-        this.detectMeter = new RateMeter();
         this.perf = new PerfOverlay(container);
-        this.lightHint = new LightHint(container); // „málo svetla“, keď kamera dáva málo snímok
 
         container.appendChild(this.renderer.domElement);
         this.mouse = new MouseInput(this.renderer.domElement);
+        this.handInput = new HandInput(container); // časti ruky nastaví main.js (kamera, model, gestá)
 
         // Ovládanie kamery myšou (ako na CV5): otáčanie, priblíženie, bez posunu pod zem.
         // Ľavé tlačidlo patrí castu → otáčanie pravým, priblíženie kolieskom (aj stredným).
@@ -109,8 +101,8 @@ export class App {
      */
     renderFrame(timestamp) {
         this.timer.update(timestamp);
-        this.updateHand(timestamp);
-        this.updateMouse(timestamp);
+        this.onCastEvent(this.handInput.update(timestamp), timestamp);
+        this.onCastEvent(this.mouse.update(timestamp), timestamp);
         // Počas castu kamera stojí: pravé tlačidlo vtedy len ruší cast, neotáča scénu.
         this.controls.enabled = !this.castIntent();
         this.controls.update();
@@ -128,58 +120,24 @@ export class App {
     }
 
     /**
-     * Efekty: oheň / voda v ruke počas castu, letiace kúzla, plamene horiacej zeme, pohyb častíc.
+     * Efekty: živel v ruke počas castu (ostatné skryté), letiace kúzla, krok efektov.
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     updateFx(dt) {
         const intent = this.castIntent();
-        if (intent?.element === 'fire') {
-            this.fire.handFlame(handAnchor(this.camera), intent.power, dt);
-        }
-        if (intent?.element === 'water') {
-            this.water.handWater(handAnchor(this.camera), intent.power);
-        } else {
-            this.water.hideHandWater();
-        }
-        this.updateProjectiles(dt);
-        this.fire.groundFlames(this.groundState, this.heightAt, dt);
-        const viewportHeight = this.renderer.domElement.height;
-        this.fire.update(dt, this.camera, viewportHeight);
-        this.water.update(dt, this.camera, viewportHeight);
-    }
-
-    /**
-     * Let kúziel po dráhe: poloha z trajectoryAt (rovnaký vzorec ako náhľad); po čase letu
-     * záblesk a dopad na zem (groundState.hit). Vstup: dt — krok času (s). Výstup: žiadny.
-     */
-    updateProjectiles(dt) {
-        const pos = new THREE.Vector3();
-        const vel = new THREE.Vector3();
-        const normal = new THREE.Vector3();
-        this.projectiles = this.projectiles.filter((p) => {
-            p.t += dt;
-            if (p.t < p.time) {
-                trajectoryAt(p.start, p.velocity, p.gravity, p.t, pos);
-                if (p.element === 'fire') {
-                    this.fire.fireball(pos, p.power, dt);
-                } else {
-                    velocityAt(p.velocity, p.gravity, p.t, vel);
-                    this.water.flyBall(p.ball, pos, vel, dt);
-                }
-                return true;
-            }
-            normalAt(this.heightAt, p.impact.x, p.impact.z, normal); // špliech od povrchu, nie vždy nahor
-            const puddle = this.groundState.waterAt(p.impact.x, p.impact.z); // dopad do kaluže → väčší špliech
-            if (p.element === 'fire') {
-                this.fire.burst(p.impact, normal, p.power);
-                this.water.splashDrops(p.impact, normal, 0, puddle); // len voda z kaluže
+        const anchor = handAnchor(this.camera);
+        for (const fx of Object.values(this.effects)) {
+            if (intent?.element === fx.element) {
+                fx.showInHand(anchor, intent.power, dt);
             } else {
-                this.water.splash(p.ball, p.impact, normal, p.power, puddle);
+                fx.hideInHand();
             }
-            this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
-            this.waterSurface.ripple(p.impact.x, p.impact.z, Math.max(p.power, 0.5)); // kruhy na kaluži
-            return false; // dopadlo → zo zoznamu preč
-        });
+        }
+        this.projectiles.update(dt);
+        const viewportHeight = this.renderer.domElement.height;
+        for (const fx of Object.values(this.effects)) {
+            fx.update(dt, this.camera, viewportHeight);
+        }
     }
 
     /**
@@ -187,7 +145,7 @@ export class App {
      * Výstup: zámer alebo null (nikto necastuje).
      */
     castIntent() {
-        const hand = this.gestures?.intent;
+        const hand = this.handInput.intent;
         if (hand && (hand.phase === 'charge' || hand.phase === 'aim')) {
             return hand;
         }
@@ -218,96 +176,9 @@ export class App {
         }
     }
 
-    /** Zobrazí aktuálne merania výkonu v PerfOverlay. Vstup/výstup: žiadny. */
-    updatePerf() {
-        const lines = [`Render ${this.renderMeter.perSecond.toFixed(0)} FPS`];
-        if (this.hand) {
-            const d = this.detectMeter;
-            lines.push(`Ruka   ${d.perSecond.toFixed(0)} FPS, ${d.avgDuration.toFixed(1)} ms (${this.handDelegate})`);
-        } else {
-            lines.push('Ruka   — (myš)');
-        }
-        lines.push(`Myš    ${ELEMENT_ICON[this.mouse.element]} (klávesy 1 / 2)`);
-        this.perf.show(lines);
-    }
-
     /**
-     * Spustí detekciu ruky (ak je kamera aj model), prekreslí náhľad (stav + body)
-     * a vypíše do konzoly zmenu stavu ruky.
-     * Vstup: timestamp — čas snímku v ms. Výstup: žiadny.
-     */
-    updateHand(timestamp) {
-        if (!this.hand) {
-            return; // bez kamery/modelu → len myš
-        }
-        const changed = this.hand.update(timestamp);
-        if (this.hand.ranDetection) {
-            this.detectMeter.tick(timestamp, this.hand.detectDuration);
-        }
-        // Detekcia beží na každom novom snímku kamery → jej frekvencia = snímky kamery za sekundu.
-        // Výnimka: pomalá detekcia (napr. CPU, > 33 ms) sama preskakuje snímky → vtedy frekvencia
-        // nehovorí nič o svetle a upozornenie sa nemení (0 = „nevieme“).
-        const d = this.detectMeter;
-        this.lightHint.update(d.avgDuration > CAMERA_FRAME_MS ? 0 : d.perSecond, timestamp);
-        this.updateHandFeatures(timestamp);
-        this.updateGestures(timestamp);
-        // Text sa skladá v každom snímku (mení sa aj bez nového snímku kamery: odpočet merania,
-        // zobrazenie výsledku castu); HandPreview mení DOM len pri zmene textu.
-        this.preview?.showInfo([this.castLine(timestamp), ...this.handFeatureLines()]);
-        if (!changed) {
-            return; // nezmenili sa body ani stav → body netreba prekresľovať
-        }
-        this.preview?.setState(this.hand.state);
-        this.preview?.draw(this.hand.landmarks, this.hand.connections);
-
-        if (this.hand.state !== this.lastHandState) {
-            console.log(`Ruka: ${this.hand.state}`);
-            this.lastHandState = this.hand.state;
-        }
-    }
-
-    /**
-     * Prepočíta príznaky ruky: pri novom snímku s rukou snímok príznakov + história pohybu;
-     * pri strate ruky história preč (po návrate ruky nesmie vzniknúť „skok“ = falošný úder).
-     * Pri 'holding' sa nič nemení — nové údaje nie sú.
-     * Vstup: timestamp — čas snímku v ms. Výstup: žiadny.
-     */
-    updateHandFeatures(timestamp) {
-        if (this.hand.state === 'lost') {
-            this.handFeatures = null;
-            this.handMotion.reset();
-        } else if (this.hand.ranDetection && this.hand.state === 'tracking') {
-            const { videoWidth, videoHeight } = this.hand.video;
-            this.handFeatures = snapshotFeatures(this.hand.landmarks, videoWidth, videoHeight);
-            this.handMotion.push(timestamp, this.handFeatures.center, this.handFeatures.size);
-        }
-        this.recorder?.update(timestamp, this.hand.ranDetection ? this.recorderSample() : null);
-    }
-
-    /**
-     * Krok rozpoznávača gest; zmenu fázy castu vypíše do konzoly a zapamätá si koniec castu
-     * (uvoľnenie / zrušenie trvá jediný snímok → v náhľade sa ukazuje ešte CAST_RESULT_MS).
-     * Vstup: timestamp — čas snímku v ms. Výstup: žiadny.
-     */
-    updateGestures(timestamp) {
-        if (!this.gestures) {
-            return;
-        }
-        const event = this.gestures.update(timestamp, this.hand.state, this.handFeatures, this.handMotion);
-        this.onCastEvent(event, timestamp);
-    }
-
-    /**
-     * Krok castu myšou (záložný vstup). Vstup: timestamp — čas snímku v ms. Výstup: žiadny.
-     */
-    updateMouse(timestamp) {
-        this.onCastEvent(this.mouse.update(timestamp), timestamp);
-    }
-
-    /**
-     * Zmena fázy castu (z ruky aj z myši): výpis do konzoly; pri výstrele vypustí kúzlo na dráhu
-     * (dopad v updateProjectiles); pri konci castu si zapamätá výsledok
-     * (uvoľnenie / zrušenie trvá jediný snímok → v náhľade sa ukazuje ešte CAST_RESULT_MS).
+     * Zmena fázy castu (z ruky aj z myši): výpis do konzoly; pri výstrele vypustí kúzlo na dráhu;
+     * koniec castu ukáže náhľad ruky.
      * Vstup: event — zámer pri zmene fázy alebo null, timestamp — čas v ms. Výstup: žiadny.
      */
     onCastEvent(event, timestamp) {
@@ -316,76 +187,18 @@ export class App {
         }
         console.log(`Cast: ${event.phase} (${event.element}, ${event.hand})`);
         if (event.phase === 'release' && this.lastShot) {
-            const shot = { ...this.lastShot, element: event.element, power: event.power, t: 0 };
-            if (shot.element === 'water') {
-                shot.ball = this.water.launchBall(); // guľa vody je vlastný mesh
-            }
-            this.projectiles.push(shot);
+            this.projectiles.launch(this.lastShot, event.element, event.power);
         }
-        if (event.phase === 'release' || event.phase === 'cancel') {
-            this.castResult = { phase: event.phase, element: event.element, until: timestamp + CAST_RESULT_MS };
-        }
+        this.handInput.showCastResult(event, timestamp);
     }
 
-    /**
-     * Riadok so stavom castu do náhľadu kamery.
-     * Vstup: timestamp — čas snímku v ms. Výstup: reťazec.
-     */
-    castLine(timestamp) {
-        const intent = this.gestures?.intent;
-        const icon = ELEMENT_ICON[intent?.element];
-        if (intent?.phase === 'charge') {
-            const bars = Math.round(intent.power * 5);
-            return `cast  ${icon} zber ${'█'.repeat(bars)}${'░'.repeat(5 - bars)}`;
-        }
-        if (intent?.phase === 'aim') {
-            return `cast  ${icon} mieri x${intent.aim.x.toFixed(2)} y${intent.aim.y.toFixed(2)}`;
-        }
-        if (this.castResult && timestamp < this.castResult.until) {
-            return this.castResult.phase === 'release'
-                ? `cast  ${ELEMENT_ICON[this.castResult.element]} VÝSTREL!`
-                : 'cast  ✖ zrušené';
-        }
-        return 'cast  —';
-    }
-
-    /**
-     * Príznaky aktuálneho snímku kamery pre FeatureRecorder (ploché čísla, ľahko sa porovnávajú).
-     * Výstup: { state, open, speed, vx, vy, depth, nx, ny, nz }; bez ruky len { state }.
-     */
-    recorderSample() {
-        const f = this.handFeatures;
-        if (this.hand.state !== 'tracking' || !f) {
-            return { state: this.hand.state };
-        }
-        const v = this.handMotion.velocity;
-        return {
-            state: 'tracking', open: f.openness, speed: v.speed, vx: v.x, vy: v.y,
-            depth: this.handMotion.depthRate, nx: f.normal.x, ny: f.normal.y, nz: f.normal.z,
-        };
-    }
-
-    /**
-     * Príznaky ruky ako riadky textu na ladenie (zobrazuje HandPreview).
-     * Výstup: pole reťazcov; bez ruky jeden riadok „ruka: —“.
-     */
-    handFeatureLines() {
-        const status = this.recorder?.statusLine;
-        const lines = status ? [status] : [];
-        const f = this.handFeatures;
-        if (!f) {
-            return [...lines, 'ruka: —'];
-        }
-        const v = this.handMotion.velocity;
-        const n = f.normal;
-        const fmt = (x) => (x >= 0 ? '+' : '') + x.toFixed(2); // so znamienkom, rovnaká šírka
-        return [
-            ...lines,
-            `open  ${f.openness.toFixed(2)}   dlaň ${f.size.toFixed(0)} px`,
-            `norm  x${fmt(n.x)} y${fmt(n.y)} z${fmt(n.z)}`,
-            `rýchl x${fmt(v.x)} y${fmt(v.y)} |${v.speed.toFixed(1)}|`,
-            `hĺbka ${fmt(this.handMotion.depthRate)} /s`,
-        ];
+    /** Zobrazí aktuálne merania výkonu v PerfOverlay. Vstup/výstup: žiadny. */
+    updatePerf() {
+        this.perf.show([
+            `Render ${this.renderMeter.perSecond.toFixed(0)} FPS`,
+            this.handInput.perfLine(),
+            `Myš    ${ELEMENT_ICON[this.mouse.element]} (klávesy 1 / 2)`,
+        ]);
     }
 
     /** Prispôsobí pomer strán kamery a veľkosť plátna veľkosti okna. */

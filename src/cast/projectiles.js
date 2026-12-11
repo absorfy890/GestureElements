@@ -1,0 +1,88 @@
+/*
+ * Program:  PG semestrálne zadanie — téma 9: AI a počítačová grafika
+ * Modul:    cast/projectiles.js — letiace kúzla (let po dráhe a dopad)
+ * Autor:    Vladyslav Krykun
+ * Dátum:    11.12.2026
+ * Verzia:   0.1 (V1)
+ * Popis:    Kúzlo po výstrele letí po balistickej dráhe (rovnaký vzorec ako náhľad, cast/aim.js);
+ *           po čase letu dopadne: efekt dopadu, špliech z kaluže, zmena zeme (GroundState.hit),
+ *           kruhy na hladine. Živly nerozlišuje — všetko robí cez efekt živlu so spoločným rozhraním.
+ *
+ * Rozhranie efektu živlu (FireFx, WaterFx; nový živel = nová trieda s týmito metódami):
+ *   element                          — názov živlu ('fire', 'water'), rovnaký ako v zámere
+ *   showInHand(anchor, power, dt)    — živel v ruke počas zberu a mierenia (každý snímok)
+ *   hideInHand()                     — necastuje sa tento živel
+ *   launch(power) → ball             — začiatok letu; ball = údaje efektu o tejto guli
+ *   fly(ball, position, velocity, dt)— guľa za letu (každý snímok)
+ *   impact(ball, point, normal)      — dopad gule na zem
+ *   update(dt, camera, viewportHeight) — krok efektu (častice, animácie)
+ */
+import * as THREE from 'three';
+import { trajectoryAt, velocityAt } from './aim.js';
+import { normalAt } from '../world/terrain.js';
+
+const MIN_RIPPLE = 0.5; // aj slabé kúzlo urobí na kaluži viditeľné kruhy
+
+export class Projectiles {
+    /**
+     * @param {object}       effects       efekty živlov podľa názvu ({ fire: FireFx, water: WaterFx })
+     * @param {object}       world         svet, do ktorého kúzla dopadajú:
+     *                                      { groundState, waterSurface, heightAt }
+     */
+    constructor(effects, { groundState, waterSurface, heightAt }) {
+        this.effects = effects;
+        this.groundState = groundState;
+        this.waterSurface = waterSurface;
+        this.heightAt = heightAt;
+        this.flying = []; // { element, power, start, velocity, gravity, impact, time, t, ball }
+        this.position = new THREE.Vector3();
+        this.velocity = new THREE.Vector3();
+        this.normal = new THREE.Vector3();
+    }
+
+    /**
+     * Vypustí kúzlo na dráhu.
+     * Vstup: shot — hod { start, velocity, gravity, impact, time } (z náhľadu dráhy),
+     *        element — živel, power — sila 0..1. Výstup: žiadny.
+     */
+    launch(shot, element, power) {
+        const ball = this.effects[element].launch(power);
+        this.flying.push({ ...shot, element, power, t: 0, ball });
+    }
+
+    /**
+     * Krok letu všetkých kúziel; dopadnuté zo zoznamu vypadnú.
+     * Vstup: dt — krok času (s). Výstup: žiadny.
+     */
+    update(dt) {
+        this.flying = this.flying.filter((p) => {
+            p.t += dt;
+            const fx = this.effects[p.element];
+            if (p.t < p.time) {
+                trajectoryAt(p.start, p.velocity, p.gravity, p.t, this.position);
+                velocityAt(p.velocity, p.gravity, p.t, this.velocity);
+                fx.fly(p.ball, this.position, this.velocity, dt);
+                return true;
+            }
+            this.hit(p, fx);
+            return false; // dopadlo → zo zoznamu preč
+        });
+    }
+
+    /**
+     * Dopad kúzla: efekt dopadu (od povrchu, nie vždy nahor), špliech vody z kaluže (efekt vody —
+     * kaluž je voda, nech dopadne čokoľvek), zmena zeme, kruhy na hladine.
+     * Vstup: p — letiace kúzlo, fx — efekt jeho živlu. Výstup: žiadny.
+     */
+    hit(p, fx) {
+        const { x, z } = p.impact;
+        normalAt(this.heightAt, x, z, this.normal);
+        fx.impact(p.ball, p.impact, this.normal);
+        const puddle = this.groundState.waterAt(x, z);
+        if (puddle > 0) {
+            this.effects.water.puddleSplash(p.impact, this.normal, puddle);
+        }
+        this.groundState.hit(p.element, x, z, p.power);
+        this.waterSurface.ripple(x, z, Math.max(p.power, MIN_RIPPLE));
+    }
+}

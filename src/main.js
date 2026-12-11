@@ -3,7 +3,7 @@
  * Modul:    main.js — vstupný bod aplikácie
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
- * Verzia:   0.2 (V1)
+ * Verzia:   0.3 (V1)
  * Popis:    Zobrazí okno About, za ním vytvorí aplikáciu v kontajneri #app, spustí vykresľovaciu
  *           slučku a načíta kameru a model ruky; gestá zapne až po zatvorení okna.
  */
@@ -54,22 +54,23 @@ if (camera.video && hand.landmarker) {
 }
 
 // Náhľad kamery stačí mať pri kamere (aj bez modelu je vidno, či kamera beží).
+const handInput = app.handInput;
 if (camera.video) {
-    app.preview = new HandPreview(document.body, camera.video);
+    handInput.preview = new HandPreview(document.body, camera.video);
 }
 
-// Sledovanie ruky len vtedy, keď je kamera aj model; inak app.hand ostane null (myš).
+// Sledovanie ruky len vtedy, keď je kamera aj model; inak tracker ostane null (myš).
 if (camera.video && hand.landmarker) {
-    app.hand = new HandTracker(hand.landmarker, camera.video);
-    app.handDelegate = hand.delegate;
+    handInput.tracker = new HandTracker(hand.landmarker, camera.video);
+    handInput.delegate = hand.delegate;
 }
 
 // Sledovanie ruky beží už za oknom About (prvé detekcie sú pomalé — model sa „zahreje“),
 // ale gestá až po zatvorení okna, aby ruka nekúzlila, kým používateľ číta.
 await about.closed;
-if (app.hand) {
+if (handInput.tracker) {
     // Rozpoznávač gest pre jednu ruku (V1); pri dvoch rukách by bol na každú ruku jeden.
-    app.gestures = new GestureRecognizer('right', camera.video.videoWidth, camera.video.videoHeight);
+    handInput.gestures = new GestureRecognizer('right', camera.video.videoWidth, camera.video.videoHeight);
 }
 
 // Prístup z konzoly prehliadača pri ladení (len vo vývojovom režime).
@@ -78,12 +79,12 @@ if (import.meta.env.DEV) {
     window.app = app;
 
     // Záznam príznakov ruky klávesom R (súhrn v konzole) — na určenie prahov gest.
-    if (app.hand) {
+    if (handInput.tracker) {
         const { FeatureRecorder } = await import('./ui/featureRecorder.js');
-        app.recorder = new FeatureRecorder();
+        handInput.recorder = new FeatureRecorder();
         window.addEventListener('keydown', (e) => {
             if (e.key === 'r' || e.key === 'R') {
-                app.recorder.request();
+                handInput.recorder.request();
             }
         });
     }

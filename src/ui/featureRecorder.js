@@ -20,7 +20,7 @@ export class FeatureRecorder {
         this.requested = false; // stlačené R, začne sa v najbližšom snímku (vtedy poznáme jeho čas)
         this.phaseStart = 0;
         this.samples = [];   // záznamy aktuálneho merania
-        this.last = [];      // záznamy posledného dokončeného merania (v konzole: copy(app.recorder.last))
+        this.last = [];      // záznamy posledného dokončeného merania (v konzole: copy(app.handInput.recorder.last))
         this.count = 0;      // poradové číslo merania (na orientáciu v konzole)
     }
 

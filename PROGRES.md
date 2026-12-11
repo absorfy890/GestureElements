@@ -63,13 +63,16 @@ vlhkosť, voda hasí oheň).
 Ukážka na cvičení 15.12. (vlastný notebook, ~5 min + otázky), predtermín skúšky 17.12. → finálny zip
 najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý večer prehodnotiť ďalšie dni.
 Úlohy vo FlowSavvy (zoznam „TUKE PG“, „PG Deň N: …“).
-- **Deň 1 (št 10.):** gesto vody (kruh → push); `fx/water` (guľa + špliechy); veličina „voda“ v bunke,
-  stekanie do nížin, viditeľné kaluže, vysychanie; dokumentácia.
+- **Deň 1 (št 10. – pi 11.) ✅ hotovo:** gesto vody (kruh → push), gestá živlov ako triedy; `fx/water`
+  (guľa-slza so shaderom, chvost podľa rýchlosti so zachovaním objemu, sprej, špliech podľa normály);
+  voda v bunke (stekanie s mokrou vrstvou, rozšplechnutie dopadom, vsakovanie podľa pôdy);
+  hladina (pohltenie svetla, Fresnel, viditeľný prúd, vlny = vlnová rovnica s odrazom od okraja).
+  Zostáva: refaktoring dňa, dokumentácia vody.
 - **Deň 2 (pi 11.):** šírenie ohňa, mokré nehorí, voda hasí, oheň suší vodu → para; krátery podľa
   materiálu (piesok hlbšie, skala plytko + úlomky); dokumentácia.
 - **Deň 3 (so 12.):** stromy (InstancedMesh na lese; koruna mokne; horia → rozpadnú sa na popol
   = dissolve shader + častice; ohnivá guľa strom zvalí, na svahu sa kotúľa — bez fyz. knižnice);
-  vzhľad (obloha, hmla, bloom, hladina vody); dokumentácia.
+  vzhľad (obloha, hmla, bloom); dokumentácia.
 - **Deň 4 (ne 13.):** druhá ruka = sila 0..1 (spojitá; oheň: červená → biela → modrastá, väčší, horúcejší;
   voda: séria kvapiek po jednej dráhe, 0 = jedna veľká guľa, 1 = tenký rýchly prúd, od ~0,7 reže stromy);
   ruka, ktorá začala cast = kúzelník, druhá = modifikátor; myš: koliesko = sila; GUI (čas, presety

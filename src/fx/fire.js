@@ -3,16 +3,16 @@
  * Modul:    fx/fire.js — efekt ohňa
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
- * Verzia:   0.1 (V1)
+ * Verzia:   0.2 (V1)
  * Popis:    Oheň z častíc (ParticleSystem) s vlastným shaderom: mäkké svietiace body, farba podľa
  *           veku (biela → žltá → oranžová → červená → zhasne), aditívne miešanie.
- *           Oheň v ruke počas zberu a mierenia, ohnivá guľa za letu, záblesk pri dopade,
- *           plamene na horiacej zemi.
+ *           Efekt živlu (rozhranie v cast/projectiles.js): oheň v ruke počas zberu a mierenia,
+ *           ohnivá guľa za letu, záblesk pri dopade; navyše plamene na horiacej zemi.
  */
 import * as THREE from 'three';
 import { ParticleSystem } from './particles.js';
+import { rand, upToNormal } from './fxMath.js';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const CAPACITY = 3000;  // najviac častíc ohňa naraz (neskôr podľa výkonového presetu)
 
 // Oheň v ruke: počet častíc za sekundu a veľkosť rastú so silou (intent.power 0..1).
@@ -91,20 +91,18 @@ function createFireMaterial() {
     });
 }
 
-/**
- * Náhodné číslo v rozsahu.
- * Vstup: a, b — hranice. Výstup: číslo z [a, b).
- */
-function rand(a, b) {
-    return a + Math.random() * (b - a);
-}
-
 export class FireFx {
-    /** @param {THREE.Scene} scene  scéna, do ktorej sa oheň pridá */
-    constructor(scene) {
+    /**
+     * @param {THREE.Scene} scene        scéna, do ktorej sa oheň pridá
+     * @param {GroundState} groundState  stav zeme (horiace bunky → plamene na zemi)
+     * @param {Function}    heightAt     výška terénu (x, z) → y
+     */
+    constructor(scene, groundState, heightAt) {
+        this.element = 'fire';
+        this.groundState = groundState;
+        this.heightAt = heightAt;
         this.particles = new ParticleSystem(scene, createFireMaterial(), CAPACITY, { buoyancy: 1.5, drag: 2 });
         this.handDebt = 0; // „dlh“ častíc z minulých snímok (rate · dt nie je celé číslo)
-        this.ballDebt = 0;
         this.groundDebt = 0;
 
         // Jedno svetlo záblesku na celý efekt (nové svetlo = nový shader, drahé) — pri dopade sa presunie.
@@ -114,15 +112,24 @@ export class FireFx {
     }
 
     /**
-     * Ohnivá guľa za letu: zhluk častíc v mieste gule (chvost vznikne pohybom).
-     * Vstup: position — THREE.Vector3 poloha gule, power — sila 0..1, dt — krok času (s). Výstup: žiadny.
+     * Začiatok letu ohnivej gule: guľa nemá vlastný objekt, len silu a „dlh“ častíc.
+     * Vstup: power — sila 0..1. Výstup: { power, debt } (odovzdať do fly / impact).
      */
-    fireball(position, power, dt) {
-        this.ballDebt += BALL_RATE * dt;
-        const size = BALL_SIZE * (0.6 + 0.4 * power);
+    launch(power) {
+        return { power, debt: 0 };
+    }
+
+    /**
+     * Ohnivá guľa za letu: zhluk častíc v mieste gule (chvost vznikne pohybom).
+     * Vstup: ball — objekt z launch, position — THREE.Vector3 poloha gule, velocity — rýchlosť
+     *        (oheň ju nepotrebuje), dt — krok času (s). Výstup: žiadny.
+     */
+    fly(ball, position, velocity, dt) {
+        ball.debt += BALL_RATE * dt;
+        const size = BALL_SIZE * (0.6 + 0.4 * ball.power);
         const p = new THREE.Vector3();
-        while (this.ballDebt >= 1) {
-            this.ballDebt -= 1;
+        while (ball.debt >= 1) {
+            ball.debt -= 1;
             p.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(BALL_RADIUS).add(position);
             const v = { x: rand(-0.3, 0.3), y: rand(0, 0.5), z: rand(-0.3, 0.3) };
             this.particles.emit(p, v, rand(0.15, 0.35), size * rand(0.7, 1.2));
@@ -131,12 +138,13 @@ export class FireFx {
 
     /**
      * Záblesk pri dopade: častice na všetky strany od povrchu a krátke svetlo.
-     * Vstup: point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3 normála terénu v mieste
-     *        dopadu, power — sila 0..1. Výstup: žiadny.
+     * Vstup: ball — objekt z launch, point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3
+     *        normála terénu v mieste dopadu. Výstup: žiadny.
      */
-    burst(point, normal, power) {
+    impact(ball, point, normal) {
+        const { power } = ball;
         // Náhodný smer v pologuli nad povrchom (os y pologule sa natočí do smeru normály).
-        const toSurface = new THREE.Quaternion().setFromUnitVectors(UP, normal);
+        const toSurface = upToNormal(normal);
         const dir = new THREE.Vector3();
         for (let i = 0; i < BURST_COUNT; i++) {
             dir.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().applyQuaternion(toSurface)
@@ -148,11 +156,11 @@ export class FireFx {
     }
 
     /**
-     * Oheň v ruke: vypúšťa častice okolo kotvy ruky, viac a väčšie podľa sily.
+     * Oheň v ruke (zber a mierenie): vypúšťa častice okolo kotvy ruky, viac a väčšie podľa sily.
      * Vstup: anchor — THREE.Vector3 kotva ruky (svet), power — 0..1, dt — krok času (s).
      * Výstup: žiadny.
      */
-    handFlame(anchor, power, dt) {
+    showInHand(anchor, power, dt) {
         const { lerp } = THREE.MathUtils;
         this.handDebt += lerp(HAND_RATE.min, HAND_RATE.max, power) * dt;
         const size = lerp(HAND_SIZE.min, HAND_SIZE.max, power);
@@ -165,12 +173,17 @@ export class FireFx {
         }
     }
 
+    /** Oheň v ruke skončil (necastuje sa oheň): častice dohoria samé. Vstup/výstup: žiadny. */
+    hideInHand() {
+        this.handDebt = 0;
+    }
+
     /**
      * Plamene na horiacej zemi: častice z náhodných horiacich buniek stavu zeme.
-     * Vstup: state — GroundState (burning, burningCount, cellCenter), heightAt — výška terénu (x, z),
-     *        dt — krok času (s). Výstup: žiadny.
+     * Vstup: dt — krok času (s). Výstup: žiadny.
      */
-    groundFlames(state, heightAt, dt) {
+    emitGroundFlames(dt) {
+        const { groundState: state, heightAt } = this;
         const count = state.burningCount;
         if (count === 0) {
             this.groundDebt = 0;
@@ -191,10 +204,11 @@ export class FireFx {
     }
 
     /**
-     * Krok efektu (pohyb častíc).
+     * Krok efektu: plamene na horiacej zemi, pohyb častíc, zhasínanie záblesku.
      * Vstup: dt — krok času (s), camera — kamera scény, viewportHeight — výška plátna (px). Výstup: žiadny.
      */
     update(dt, camera, viewportHeight) {
+        this.emitGroundFlames(dt);
         this.particles.update(dt, camera, viewportHeight);
         // Záblesk zhasína kvadraticky (rýchly začiatok, mäkký koniec).
         this.flashLeft = Math.max(0, this.flashLeft - dt);

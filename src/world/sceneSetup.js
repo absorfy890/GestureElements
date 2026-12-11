@@ -9,6 +9,10 @@
  */
 import * as THREE from 'three';
 
+// Obloha a slnko: farbu oblohy a smer slnka potrebujú aj shadery vody (odraz, odlesk).
+export const SKY_COLOR = new THREE.Color(0x9fc4e0);
+export const SUN_POSITION = new THREE.Vector3(10, 20, 8);
+
 /**
  * Vytvorí WebGL renderer na celé okno.
  * Vstup: žiadny. Výstup: THREE.WebGLRenderer.
@@ -42,7 +46,7 @@ export function createCamera(aspect) {
  */
 export function createScene() {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x9fc4e0);
+    scene.background = SKY_COLOR.clone();
 
     const hemi = new THREE.HemisphereLight(0xdfeeff, 0x4a3f30, 0.8);
     hemi.name = 'hemiLight';
@@ -50,7 +54,7 @@ export function createScene() {
 
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.name = 'sun';
-    sun.position.set(10, 20, 8);
+    sun.position.copy(SUN_POSITION);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const s = 20; // polovica rozmeru oblasti tieňovej kamery
