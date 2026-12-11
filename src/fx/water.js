@@ -16,6 +16,7 @@ import { ParticleSystem } from './particles.js';
 
 const CAPACITY = 2000;   // najviac kvapiek naraz
 const GRAVITY = -9.8;    // kvapky padajú (jednotky/s²)
+const UP = new THREE.Vector3(0, 1, 0);
 
 // Guľa vody: rovnaká v ruke aj za letu (vyletí tá istá guľa, ďalej ju zmenšuje len perspektíva).
 // V ruke rastie so silou (intent.power 0..1) od HAND_MIN-násobku po plný polomer.
@@ -346,11 +347,12 @@ export class WaterFx {
     }
 
     /**
-     * Dopad: guľa zmizne, jej sprej rýchlo dozneje (ostane pri mieste dopadu), kvapky vyšplechnú do kužeľa nahor a dopadnú.
-     * Vstup: ball — objekt z launchBall, point — THREE.Vector3 miesto dopadu, power — sila 0..1.
-     * Výstup: žiadny.
+     * Dopad: guľa zmizne, jej sprej rýchlo dozneje (ostane pri mieste dopadu), kvapky vyšplechnú
+     * do kužeľa okolo normály povrchu (od zeme, od skaly do strany) a dopadnú.
+     * Vstup: ball — objekt z launchBall, point — THREE.Vector3 miesto dopadu,
+     *        normal — THREE.Vector3 normála terénu v mieste dopadu, power — sila 0..1. Výstup: žiadny.
      */
-    splash(ball, point, power) {
+    splash(ball, point, normal, power) {
         this.scene.remove(ball.mesh);
         ball.mesh.material.dispose(); // vlastný materiál gule (geometria je zdieľaná)
         for (const s of this.spray) {
@@ -358,9 +360,11 @@ export class WaterFx {
                 s.life = Math.min(s.life, s.age + SPRAY_FADE);
             }
         }
+        // Kužeľ sa skladá okolo osi y a natočí sa tak, aby os y mierila v smere normály.
+        const toSurface = new THREE.Quaternion().setFromUnitVectors(UP, normal);
         const dir = new THREE.Vector3();
         for (let i = 0; i < SPLASH_COUNT; i++) {
-            dir.set(rand(-1, 1), rand(1.2, 2.5), rand(-1, 1)).normalize()
+            dir.set(rand(-1, 1), rand(1.2, 2.5), rand(-1, 1)).normalize().applyQuaternion(toSurface)
                 .multiplyScalar(rand(SPLASH_SPEED.min, SPLASH_SPEED.max) * (0.6 + 0.4 * power));
             this.particles.emit(point, dir, rand(0.6, 1.1), SPLASH_SIZE * rand(0.5, 1.2));
         }

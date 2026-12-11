@@ -3,18 +3,34 @@
  * Modul:    world/groundState.js — stav zeme (bunkový automat)
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
- * Verzia:   0.2 (V1)
+ * Verzia:   0.3 (V1)
  * Popis:    Mriežka buniek nad terénom (bunka = vrchol terénu). Každá bunka drží nezávislé
- *           veličiny 0..1 (teplo, vlhkosť, palivo, spálenina); živly ich menia pri dopade,
- *           pravidlá (horenie, vyhasínanie, vysychanie) v update().
+ *           veličiny (teplo, vlhkosť pôdy, palivo, spálenina, voda na povrchu); živly ich menia
+ *           pri dopade, pravidlá (horenie, vyhasínanie, stekanie a vsakovanie vody, vysychanie)
+ *           v update().
  *           Nový živel = nová veličina. Nezávisí od Three.js.
  */
 
 // Dopad podľa živlu: ktorú veličinu mení, polomer (jednotky scény) a koľko pridá v strede.
+// Voda pridá vodu na povrch (hĺbka v jednotkách scény), nie priamo vlhkosť pôdy.
 const HIT = {
     fire: { field: 'heat', radius: 1.5, amount: 1 },
-    water: { field: 'moisture', radius: 2, amount: 1 },
+    water: { field: 'water', radius: 1.5, amount: 0.3 },
 };
+// Rozšplechnutie: každý dopad vytlačí z kruhu SPLASH_RADIUS · polomer dopadu podiel vody
+// SPLASH_PUSH (· sila) do medzikružia až po SPLASH_RING-násobok polomeru; späť ju vráti stekanie.
+const SPLASH_RADIUS = 0.8;
+const SPLASH_RING = 1.8;
+const SPLASH_PUSH = 0.7;
+// Voda na povrchu: steká k susedovi s nižšou hladinou (zem + voda), FLOW_RATE = podiel rozdielu
+// hladín za sekundu; FLOW_STEP_MAX drží výpočet stabilný (4 susedia · 0,12 < 0,5 → bez kmitania).
+const FLOW_RATE = 6;
+const FLOW_STEP_MAX = 0.12;
+const WATER_MAX = 1;          // najväčšia hĺbka vody v bunke (jednotky scény)
+// Vsakovanie: z vody na povrchu do vlhkosti pôdy podľa nasiakavosti bunky (piesok 1, skala 0).
+const ABSORB_RATE = 0.006;    // hĺbka vody/s pri nasiakavosti 1 (tenká vrstva po celej stope vsiakne rýchlo)
+const ABSORB_TO_MOISTURE = 100; // hĺbka 0,01 vsiaknutej vody = plne mokrá pôda
+const EVAPORATE_RATE = 0.002; // hĺbka vody/s (neskôr rýchlejšie od tepla)
 // Pravidlá: o koľko veličina klesne za sekundu.
 const COOL_RATE = 0.1; // teplo: z 1 na 0 za 10 s
 const DRY_RATE = 0.02;  // vlhkosť: z 1 na 0 za 50 s
@@ -42,17 +58,24 @@ export class GroundState {
      * @param {number} width   počet buniek v smere x (= vrcholov terénu v riadku)
      * @param {number} height  počet buniek v smere z
      * @param {number} size    strana terénu v jednotkách scény (stred v 0, 0)
-     * @param {Float32Array|null} fuel  palivo buniek 0..1 (napr. groundFuel z terénu); null = všade 1
+     * @param {object} ground  vlastnosti zeme na bunku (Float32Array, napr. z terrain.js; null = predvolené):
+     *                         { fuel — palivo 0..1 (všade 1), elevation — výška zeme (všade 0),
+     *                           absorbency — nasiakavosť 0..1 (všade 1) }
      */
-    constructor(width, height, size, fuel = null) {
+    constructor(width, height, size, { fuel = null, elevation = null, absorbency = null } = {}) {
         this.width = width;
         this.height = height;
         this.size = size;
+        this.cellSize = size / (width - 1); // vzdialenosť susedných buniek (jednotky scény)
         const n = width * height;
         this.heat = new Float32Array(n);     // 0 = studené, 1 = rozpálené
         this.moisture = new Float32Array(n); // 0 = suché, 1 = mokré
         this.fuel = fuel ?? new Float32Array(n).fill(1); // čo môže zhorieť (tráva, les); skala 0
         this.burnt = new Float32Array(n);    // 0 = nedotknuté, 1 = úplne spálené (ostáva natrvalo)
+        this.water = new Float32Array(n);    // hĺbka vody na povrchu (jednotky scény), 0 = sucho
+        this.elevation = elevation ?? new Float32Array(n);                // výška zeme (jednotky scény)
+        this.absorbency = absorbency ?? new Float32Array(n).fill(1);    // piesok 1, skala 0
+        this.flowDelta = new Float32Array(n); // pomocné pole stekania (zmena vody v jednom kroku)
         this.burning = new Uint32Array(n);   // indexy horiacich buniek (prvých burningCount platí)
         this.burningCount = 0;
     }
@@ -87,8 +110,7 @@ export class GroundState {
      */
     addAround(field, x, z, radius, amount) {
         const { col, row } = this.toGrid(x, z);
-        const cellSize = this.size / (this.width - 1);
-        const r = radius / cellSize; // polomer v bunkách
+        const r = radius / this.cellSize; // polomer v bunkách
         // Prechádzať len štvorec okolo kruhu (nie celú mriežku), orezaný na okraje.
         const c0 = Math.max(0, Math.ceil(col - r));
         const c1 = Math.min(this.width - 1, Math.floor(col + r));
@@ -114,20 +136,116 @@ export class GroundState {
     hit(element, x, z, power = 1) {
         const rule = HIT[element];
         if (rule) {
+            this.splashWater(x, z, rule.radius, SPLASH_PUSH * power);
             this.addAround(this[rule.field], x, z, rule.radius, rule.amount * power);
         }
     }
 
     /**
-     * Krok pravidiel automatu: horenie (zapálenie, spotreba paliva, spálenina), kúdol horúcich buniek,
-     * vyhasínanie, vysychanie; zároveň zoznam horiacich buniek (burning, burningCount).
+     * Rozšplechnutie vody dopadom: z vnútorného kruhu vezme podiel vody (v strede najviac) a rozdelí
+     * ho rovnomerne do medzikružia okolo; celkové množstvo vody sa nemení.
+     * Vstup: x, z — miesto dopadu (svet), radius — polomer dopadu (jednotky scény),
+     *        push — aký podiel vody zo stredu vytlačiť (0..1). Výstup: žiadny.
+     */
+    splashWater(x, z, radius, push) {
+        const { col, row } = this.toGrid(x, z);
+        const inner = (radius * SPLASH_RADIUS) / this.cellSize; // polomery v bunkách
+        const outer = (radius * SPLASH_RING) / this.cellSize;
+        const c0 = Math.max(0, Math.ceil(col - outer));
+        const c1 = Math.min(this.width - 1, Math.floor(col + outer));
+        const r0 = Math.max(0, Math.ceil(row - outer));
+        const r1 = Math.min(this.height - 1, Math.floor(row + outer));
+        let taken = 0;
+        let ringCells = 0;
+        for (let rr = r0; rr <= r1; rr++) {
+            for (let cc = c0; cc <= c1; cc++) {
+                const d = Math.hypot(cc - col, rr - row);
+                const i = rr * this.width + cc;
+                if (d < inner) {
+                    const take = this.water[i] * push * (1 - smoothstep(d, 0, inner));
+                    this.water[i] -= take;
+                    taken += take;
+                } else if (d < outer) {
+                    ringCells++;
+                }
+            }
+        }
+        if (ringCells === 0 || taken === 0) {
+            return;
+        }
+        const add = taken / ringCells;
+        for (let rr = r0; rr <= r1; rr++) {
+            for (let cc = c0; cc <= c1; cc++) {
+                const d = Math.hypot(cc - col, rr - row);
+                if (d >= inner && d < outer) {
+                    this.water[rr * this.width + cc] += add;
+                }
+            }
+        }
+    }
+
+    /**
+     * Stekanie vody: každá bunka pošle časť vody susedom (4-okolie), ktorých hladina (zem + voda) je
+     * nižšia, úmerne rozdielu hladín; viac, než má, poslať nemôže. Zmeny sa zbierajú vo flowDelta
+     * a použijú naraz (výsledok nezávisí od poradia buniek). Okraj terénu je stena.
+     * Vstup: dt — krok času (s). Výstup: žiadny.
+     */
+    flowWater(dt) {
+        const { width, height, water, elevation, flowDelta } = this;
+        const k = Math.min(FLOW_RATE * dt, FLOW_STEP_MAX);
+        const neighbors = [0, 0, 0, 0];
+        const drops = [0, 0, 0, 0];
+        flowDelta.fill(0);
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                const i = row * width + col;
+                if (water[i] <= 0) {
+                    continue;
+                }
+                const level = elevation[i] + water[i];
+                let count = 0;
+                let total = 0;
+                // Susedia v mriežke (mimo okraja nie sú → stena).
+                if (col > 0) neighbors[count++] = i - 1;
+                if (col < width - 1) neighbors[count++] = i + 1;
+                if (row > 0) neighbors[count++] = i - width;
+                if (row < height - 1) neighbors[count++] = i + width;
+                for (let n = 0; n < count; n++) {
+                    const j = neighbors[n];
+                    drops[n] = Math.max(0, level - elevation[j] - water[j]);
+                    total += drops[n];
+                }
+                if (total === 0) {
+                    continue;
+                }
+                // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac celú vodu bunky.
+                const scale = Math.min(k, water[i] / total);
+                for (let n = 0; n < count; n++) {
+                    const flow = drops[n] * scale;
+                    flowDelta[neighbors[n]] += flow;
+                    flowDelta[i] -= flow;
+                }
+            }
+        }
+        for (let i = 0; i < water.length; i++) {
+            water[i] = Math.min(WATER_MAX, Math.max(0, water[i] + flowDelta[i]));
+        }
+    }
+
+    /**
+     * Krok pravidiel automatu: stekanie vody, horenie (zapálenie, spotreba paliva, spálenina), kúdol
+     * horúcich buniek, vyhasínanie, vsakovanie a vyparovanie vody, vysychanie pôdy; zároveň zoznam
+     * horiacich buniek (burning, burningCount).
      * Vstup: dt — čas od minulého kroku v sekundách. Výstup: žiadny.
      */
     update(dt) {
         const cool = COOL_RATE * dt;
         const dry = DRY_RATE * dt;
         const burn = dt / BURN_TIME;
-        const { heat, moisture, fuel, burnt, burning } = this;
+        const absorb = ABSORB_RATE * dt;
+        const evaporate = EVAPORATE_RATE * dt;
+        this.flowWater(dt);
+        const { heat, moisture, fuel, burnt, burning, water, absorbency } = this;
         let count = 0;
         for (let i = 0; i < heat.length; i++) {
             heat[i] = Math.max(0, heat[i] - cool);
@@ -140,6 +258,11 @@ export class GroundState {
                 burnt[i] = Math.min(1, burnt[i] + used);
                 heat[i] = Math.max(heat[i], BURN_HEAT); // oheň udržuje bunku horúcu
                 burning[count++] = i;
+            }
+            if (water[i] > 0) {
+                const soaked = Math.min(water[i], absorb * absorbency[i]); // voda → mokrá pôda
+                moisture[i] = Math.min(1, moisture[i] + soaked * ABSORB_TO_MOISTURE);
+                water[i] = Math.max(0, water[i] - soaked - evaporate);
             }
             moisture[i] = Math.max(0, moisture[i] - dry);
         }

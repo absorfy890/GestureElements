@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { ParticleSystem } from './particles.js';
 
+const UP = new THREE.Vector3(0, 1, 0);
 const CAPACITY = 3000;  // najviac častíc ohňa naraz (neskôr podľa výkonového presetu)
 
 // Oheň v ruke: počet častíc za sekundu a veľkosť rastú so silou (intent.power 0..1).
@@ -129,18 +130,20 @@ export class FireFx {
     }
 
     /**
-     * Záblesk pri dopade: častice na všetky strany (viac nahor) a krátke svetlo.
-     * Vstup: point — THREE.Vector3 miesto dopadu, power — sila 0..1. Výstup: žiadny.
+     * Záblesk pri dopade: častice na všetky strany od povrchu a krátke svetlo.
+     * Vstup: point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3 normála terénu v mieste
+     *        dopadu, power — sila 0..1. Výstup: žiadny.
      */
-    burst(point, power) {
+    burst(point, normal, power) {
+        // Náhodný smer v pologuli nad povrchom (os y pologule sa natočí do smeru normály).
+        const toSurface = new THREE.Quaternion().setFromUnitVectors(UP, normal);
         const dir = new THREE.Vector3();
         for (let i = 0; i < BURST_COUNT; i++) {
-            // Náhodný smer v hornej pologuli (od zeme nahor, nie do terénu).
-            dir.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize()
+            dir.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().applyQuaternion(toSurface)
                 .multiplyScalar(rand(BURST_SPEED.min, BURST_SPEED.max) * (0.5 + 0.5 * power));
             this.particles.emit(point, dir, rand(0.4, 0.9), BURST_SIZE * rand(0.6, 1.3));
         }
-        this.flash.position.copy(point).y += 1; // svetlo nad zemou → osvetlí okolie, nie len bod
+        this.flash.position.copy(point).add(normal); // svetlo kúsok nad povrchom → osvetlí okolie, nie len bod
         this.flashLeft = FLASH_MS / 1000;
     }
 

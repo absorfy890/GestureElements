@@ -3,7 +3,7 @@
  * Modul:    world/terrain.js — zem (terén)
  * Autor:    Vladyslav Krykun
  * Dátum:    07.11.2026
- * Verzia:   0.2 (V1)
+ * Verzia:   0.3 (V1)
  * Popis:    Vytvorí zem, na ktorú dopadajú živly; výška a normála v ľubovoľnom bode (balistika).
  *           V1: terén z výškovej mapy (obrázok v public/); bez mapy rovná plocha.
  */
@@ -21,6 +21,12 @@ const SAND = new THREE.Color(0xc8b98a);
 const GRASS = new THREE.Color(0x6f9a4a);
 const FOREST = new THREE.Color(0x3f6b34);
 const ROCK = new THREE.Color(0x8a8378);
+// Pásma pôdy (spoločné pre farbu, palivo a nasiakavosť): prechod od .from po .to, výška 0..1
+// (podiel MAX_HEIGHT); strmosť = 1 − normála.y (0 = rovina).
+const SAND_TO_GRASS = { from: 0.04, to: 0.12 };
+const GRASS_TO_FOREST = { from: 0.35, to: 0.6 };
+const BARE_PEAKS = { from: 0.75, to: 0.95 };   // holé vrcholy = skala
+const STEEP_ROCK = { from: 0.12, to: 0.3 };    // strmý svah = skala
 
 // Výšková mapa v public/ (BASE_URL = koreň aplikácie, ako pri modeli ruky).
 export const HEIGHTMAP_URL = `${import.meta.env.BASE_URL}terrain/heightmap.png`;
@@ -88,17 +94,47 @@ export function createGround(heightmap = null) {
 }
 
 /**
+ * Plynulý prechod 0 → 1 v pásme pôdy.
+ * Vstup: value — výška 0..1 alebo strmosť, band — { from, to }. Výstup: 0..1.
+ */
+function inBand(value, band) {
+    return THREE.MathUtils.smoothstep(value, band.from, band.to);
+}
+
+/**
  * Vypočíta farbu zeme z výšky a sklonu.
  * Vstup:  height — výška 0..1 (0 = najnižšie, 1 = MAX_HEIGHT), normalY — zložka y normály
  *         (1 = rovina, 0 = zvislá stena), out — THREE.Color, do ktorej sa zapíše výsledok.
  * Výstup: out (pre pohodlie).
  */
 function groundColor(height, normalY, out) {
-    const { smoothstep } = THREE.MathUtils; // 0 pod dolnou hranicou, 1 nad hornou, medzi plynulo
-    out.lerpColors(SAND, GRASS, smoothstep(height, 0.04, 0.12));
-    out.lerp(FOREST, smoothstep(height, 0.35, 0.6));
-    out.lerp(ROCK, smoothstep(height, 0.75, 0.95));
-    out.lerp(ROCK, smoothstep(1 - normalY, 0.12, 0.3)); // strmý svah = holá skala
+    out.lerpColors(SAND, GRASS, inBand(height, SAND_TO_GRASS));
+    out.lerp(FOREST, inBand(height, GRASS_TO_FOREST));
+    out.lerp(ROCK, inBand(height, BARE_PEAKS));
+    out.lerp(ROCK, inBand(1 - normalY, STEEP_ROCK));
+    return out;
+}
+
+/**
+ * Ako veľmi nie je vrchol skala (rovnaké pásma ako farba): holé vrcholy a strmé svahy sú skala.
+ * Vstup: height — výška 0..1, normalY — zložka y normály. Výstup: 1 = žiadna skala, 0 = čistá skala.
+ */
+function notRock(height, normalY) {
+    return (1 - inBand(height, BARE_PEAKS)) * (1 - inBand(1 - normalY, STEEP_ROCK));
+}
+
+/**
+ * Hodnota pre každý vrchol zeme z jeho výšky (0..1) a sklonu.
+ * Vstup: geometry — geometria zeme (createGround), valueAt — (height, normalY) → číslo.
+ * Výstup: Float32Array, jedna hodnota na vrchol (= bunka GroundState).
+ */
+function perVertex(geometry, valueAt) {
+    const pos = geometry.attributes.position;
+    const normal = geometry.attributes.normal;
+    const out = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+        out[i] = valueAt(pos.getY(i) / MAX_HEIGHT, normal.getY(i));
+    }
     return out;
 }
 
@@ -108,18 +144,24 @@ function groundColor(height, normalY, out) {
  * Vstup: geometry — geometria zeme (createGround). Výstup: Float32Array 0..1, jedna hodnota na vrchol.
  */
 export function groundFuel(geometry) {
-    const { smoothstep, lerp } = THREE.MathUtils;
-    const pos = geometry.attributes.position;
-    const normal = geometry.attributes.normal;
-    const fuel = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-        const h = pos.getY(i) / MAX_HEIGHT;
-        const vegetation = lerp(0.3, 1, smoothstep(h, 0.04, 0.12));      // piesok → tráva
-        const notRock = (1 - smoothstep(h, 0.75, 0.95))                    // holé vrcholy
-            * (1 - smoothstep(1 - normal.getY(i), 0.12, 0.3));             // strmé svahy
-        fuel[i] = vegetation * notRock;
-    }
-    return fuel;
+    return perVertex(geometry, (h, ny) => THREE.MathUtils.lerp(0.3, 1, inBand(h, SAND_TO_GRASS)) * notRock(h, ny));
+}
+
+/**
+ * Nasiakavosť zeme (ako rýchlo vsakuje vodu) podľa pásiem: piesok veľmi, tráva a les stredne,
+ * skala vôbec (voda po nej steká alebo stojí, kým sa nevyparí).
+ * Vstup: geometry — geometria zeme (createGround). Výstup: Float32Array 0..1, jedna hodnota na vrchol.
+ */
+export function groundAbsorbency(geometry) {
+    return perVertex(geometry, (h, ny) => THREE.MathUtils.lerp(1, 0.4, inBand(h, SAND_TO_GRASS)) * notRock(h, ny));
+}
+
+/**
+ * Výška zeme v každom vrchole (jednotky scény) — po nej steká voda v GroundState.
+ * Vstup: geometry — geometria zeme (createGround). Výstup: Float32Array, jedna hodnota na vrchol.
+ */
+export function groundElevation(geometry) {
+    return perVertex(geometry, (h) => h * MAX_HEIGHT);
 }
 
 /**

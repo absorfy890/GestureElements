@@ -4,13 +4,14 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    21.11.2026
  * Verzia:   0.1 (V1)
- * Popis:    Prenáša GroundState na terén: spálenina zafarbí vrcholy k uhliu, vlhkosť ich stmaví
+ * Popis:    Prenáša GroundState na terén: spálenina zafarbí vrcholy k uhliu, vlhkosť a voda ich stmavia
  *           (mokrá zem je tmavšia), teplo svieti cez emissiveMap (žiari aj v tieni).
  *           Bunka i = vrchol i terénu.
  */
 import * as THREE from 'three';
 
 const WET_DARKEN = 0.55;     // o koľko stmavne úplne mokrá zem (0..1); 0,45 bolo na tmavom lese málo vidno
+const WATER_DARK_DEPTH = 0.05; // od tejto hĺbky vody na povrchu je zem tmavá ako úplne mokrá (aj skala)
 const HEAT_INTENSITY = 1.5;  // sila žiarenia rozpálenej zeme
 const CHAR = [0.06, 0.05, 0.045]; // farba spáleniny (uhoľ, lineárne RGB ako atribút color)
 const CHAR_MAX = 0.9;             // úplne spálená bunka: 90 % uhoľ, 10 % pôvodnej farby
@@ -57,7 +58,7 @@ export class GroundView {
 
     /** Prenesie aktuálny stav na terén (volá sa v každom snímku). Vstup/výstup: žiadny. */
     update() {
-        const { width, height, heat, moisture, burnt } = this.state;
+        const { width, height, heat, moisture, burnt, water } = this.state;
         const colors = this.colors.array;
         const base = this.baseColors;
         const px = this.heatPixels;
@@ -68,9 +69,10 @@ export class GroundView {
             for (let col = 0; col < width; col++) {
                 const i = row * width + col;
 
-                // Spálenina: prechod k uhliu; potom vlhkosť stmaví výsledok.
+                // Spálenina: prechod k uhliu; potom vlhkosť (pôdy alebo voda na povrchu) stmaví výsledok.
                 const c = CHAR_MAX * burnt[i];
-                const k = 1 - WET_DARKEN * moisture[i];
+                const wet = Math.max(moisture[i], Math.min(1, water[i] / WATER_DARK_DEPTH));
+                const k = 1 - WET_DARKEN * wet;
                 for (let ch = 0; ch < 3; ch++) {
                     colors[i * 3 + ch] = (base[i * 3 + ch] + (CHAR[ch] - base[i * 3 + ch]) * c) * k;
                 }

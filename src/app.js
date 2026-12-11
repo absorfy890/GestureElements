@@ -10,7 +10,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRenderer, createCamera, createScene } from './world/sceneSetup.js';
-import { createGround, createHeightSampler, normalAt, groundFuel, GROUND_SIZE, FLAT_SEGMENTS } from './world/terrain.js';
+import {
+    createGround, createHeightSampler, normalAt, groundFuel, groundElevation, groundAbsorbency,
+    GROUND_SIZE, FLAT_SEGMENTS,
+} from './world/terrain.js';
 import { GroundState } from './world/groundState.js';
 import { GroundView } from './world/groundView.js';
 import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, trajectoryAt, velocityAt, handAnchor } from './cast/aim.js';
@@ -41,7 +44,12 @@ export class App {
         this.heightAt = createHeightSampler(heightmap); // (x, z) → výška zeme (balistika, bunky)
         // Stav zeme: bunka = vrchol terénu (rovná zem má rovnako FLAT_SEGMENTS + 1 vrcholov).
         const cells = heightmap ?? { width: FLAT_SEGMENTS + 1, height: FLAT_SEGMENTS + 1 };
-        this.groundState = new GroundState(cells.width, cells.height, GROUND_SIZE, groundFuel(this.ground.geometry));
+        const geometry = this.ground.geometry;
+        this.groundState = new GroundState(cells.width, cells.height, GROUND_SIZE, {
+            fuel: groundFuel(geometry),
+            elevation: groundElevation(geometry),
+            absorbency: groundAbsorbency(geometry),
+        });
         this.groundView = new GroundView(this.ground, this.groundState);
         this.aimCursor = new AimCursor(this.scene);       // kurzor na zemi = miesto dopadu
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
@@ -143,6 +151,7 @@ export class App {
     updateProjectiles(dt) {
         const pos = new THREE.Vector3();
         const vel = new THREE.Vector3();
+        const normal = new THREE.Vector3();
         this.projectiles = this.projectiles.filter((p) => {
             p.t += dt;
             if (p.t < p.time) {
@@ -155,10 +164,11 @@ export class App {
                 }
                 return true;
             }
+            normalAt(this.heightAt, p.impact.x, p.impact.z, normal); // špliech od povrchu, nie vždy nahor
             if (p.element === 'fire') {
-                this.fire.burst(p.impact, p.power);
+                this.fire.burst(p.impact, normal, p.power);
             } else {
-                this.water.splash(p.ball, p.impact, p.power);
+                this.water.splash(p.ball, p.impact, normal, p.power);
             }
             this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
             return false; // dopadlo → zo zoznamu preč
