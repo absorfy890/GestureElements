@@ -78,12 +78,52 @@ najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý ve
   ruka, ktorá začala cast = kúzelník, druhá = modifikátor; myš: koliesko = sila; GUI (čas, presety
   kvality, reset terénu s potvrdením, skryť náhľad/dráhu); dokumentácia.
 - **Každý deň na konci (rozhodnutie 11.12.):** refaktoring kódu toho dňa + pripomienky študenta, potom
-  dokumentácia a PROGRES. Ďalší krok sa začína až po commite predchádzajúceho.
+  PROGRES. Ďalší krok sa začína až po commite predchádzajúceho.
+- **Dokumentácia až v Deň 5 (rozhodnutie 11.12., mení „písať priebežne“):** Claude po každom kroku
+  zapíše do „Podklady pre dokumentáciu“ nižšie 3–5 riadkov (čo, kľúčové konštanty, prečo);
+  študent ich nekontroluje. V Deň 5 sa z nich naraz napíšu obe príručky (trpný rod, aj prepis
+  starších častí v 1. os. mn. č.).
   Otvorené pripomienky (11.12.): presnejšie názvy (napr. `handMaterial` → materiál gule v ruke,
   `tailVolume` → vracia pomer objemov); vetvenie „oheň / voda“ v app.js nahradiť efektmi živlov
   so spoločným rozhraním (ako gestá).
 - **Deň 5 (po 14.):** záverečná kontrola kódu (Pokyny), dokumentácia → 3 PDF (používateľská, systémová, zdrojové
   texty; titulná strana, diagramy, snímky), zip, test u kamaráta, scenár ukážky + plán B myšou.
+
+### Podklady pre dokumentáciu (surové poznámky, píše Claude)
+Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tabuľka modulov, poradie volaní).
+- **Gesto vody** (`input/waterGesture.js`): zber = otvorená dlaň + kruh; `HandMotion.turning()` sčíta
+  zmeny smeru pohybu dlane (úseky ≥ 100 ms, `atan2`, `wrapAngle`), nuluje pri pomalej ruke
+  (< 0,8 dlane/s) a pri obrate > 100° (inak švih tam-späť = falošný kruh). Štart 90°, plný 300°.
+  Push = dlaň za 250 ms ≥ 1,2× väčšia (`sizeGrowth`) a ruka takmer bez bočného pohybu (< 1,5 dlane/s);
+  ukľudnenie 300 ms. Zrušenie: švih, päsť, strata ruky.
+- **Gestá živlov ako triedy** (Strategy): `FireGesture`, `WaterGesture` (rozhranie v hlavičke
+  `input/gestures.js`), pózy v `handPoses.js`; automat nepozná živly.
+- **Efekty živlov** (Strategy, rozhranie v hlavičke `cast/projectiles.js`): `showInHand`, `hideInHand`,
+  `launch`, `fly`, `impact`, `update`. `Projectiles` = let a dopad, `HandInput` = celý reťazec ruky,
+  `App` len skladá časti (397 → 210 riadkov). Špliech z kaluže = `water.puddleSplash` pri dopade
+  čohokoľvek.
+- **Guľa vody** (`fx/water.js`): slza vo vertex shaderi (`back = max(−z,0)`, `z −= back²·tail`,
+  zúženie `TAIL_NARROW`); chvost = `TAIL_PER_SPEED · |v|` (`velocityAt` = derivácia paraboly);
+  zachovanie objemu: `teardropVolumeRatio` = integrál 64 plátkov → mierka hlavy `R/∛V`.
+  Sprej = `InstancedMesh` viazaný na guľu (posun voči guli: zaostáva, do strán len kolmo na let,
+  `e^(−PULL·dt)` späť; nitka → kvapka so zachovaním objemu). `ShaderMaterial` neaplikuje
+  `instanceMatrix` sám → ručne v shaderi. Špliech kužeľom okolo normály (`upToNormal`).
+- **Voda v bunkách** (`GroundState`): `water` (stojí/tečie) vs `moisture` (mokrá pôda). Stekanie
+  k 4 susedom podľa hladiny zem + voda, zmeny v `flowDelta` naraz; `FLOW_STEP_MAX 0,12` (stabilita);
+  `WET_FILM` (vrstva ostane, tečie len nad ňou → čelo sa plazí); `OUTFLOW_MAX 8`/s (strmý svah:
+  ~2,4 j/s namiesto ~12, nezávisí od FPS — merania 30/60 FPS rovnaké). Dopad rozšplechne vodu
+  do prstenca (súčet vody zachovaný). Vsakovanie podľa `groundAbsorbency` (skala 0), vyparovanie.
+  Čistý prúd `flowX/Z`: presun sa pripočíta obom bunkám → výmena tam-späť v kaluži = 0.
+  Testy: súčet vody 4,2506 → 4,2506.
+- **Hladina** (`world/waterSurface.js` + `fx/waterShading.js`): mriežka = bunky; mäkký okraj (suchý
+  vrchol pri kaluži na hladinu suseda); farba = pohltenie `1 − e^(−hrúbka·3)`, Fresnel (Schlick,
+  F0 0,02) odráža oblohu, Blinn-Phong odlesk; pásiky v smere prúdu (prah 0,15–0,5); guľa používa
+  tú istú funkciu farby.
+- **Vlny** (`world/waterWaves.js`): vlnová rovnica, konečné rozdiely; bunka bez vody = stena (sused
+  s výškou bunky samej → odraz); podkroky podľa Courantovho čísla (≤ 0,5); `SETTLE` vráti hladinu.
+  Testy: nepresakuje na sucho, stabilné aj pri dt 0,1.
+- `world/grid.js` `cellSquare`, `fx/fxMath.js` `rand`/`upToNormal`, `SKY_COLOR`/`SUN_POSITION`.
+
 - Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
 - Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.
 
