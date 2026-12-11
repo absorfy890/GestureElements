@@ -3,82 +3,120 @@
  * Modul:    world/waterSurface.js — hladina vody na teréne (kaluže, potoky)
  * Autor:    Vladyslav Krykun
  * Dátum:    11.12.2026
- * Verzia:   0.1 (V1)
+ * Verzia:   0.2 (V1)
  * Popis:    Priehľadná plocha nad terénom s rovnakou mriežkou ako GroundState (vrchol i = bunka i):
- *           výška vrcholu = zem + voda. Kde voda nie je, plocha je neviditeľná; okraj kaluže plynulo
- *           mizne. Vlastný shader: farba podľa hĺbky, Fresnelov jav, vlnky a odlesk slnka.
+ *           výška vrcholu = zem + voda + vlna. Suchý vrchol pri kaluži sa zdvihne na hladinu suseda
+ *           → okraj kaluže určí plynulá priehľadnosť, nie zubaté pretínanie so zemou.
+ *           Vlny = WaterWaves (vlnová rovnica, odraz od okraja kaluže); tečúca voda (aj tenká vrstva)
+ *           je vidno a bežia po nej svetlé pásiky v smere prúdu. Farba = waterShade (ako guľa vody).
  */
 import * as THREE from 'three';
+import { WaterWaves } from './waterWaves.js';
+import { waterShadeGLSL } from '../fx/waterShading.js';
 
 const ABOVE_GROUND = 0.01;    // hladina kúsok nad zemou → nebliká so zemou (z-fighting)
-const BELOW_GROUND = 0.05;    // suchý vrchol sa schová pod zem (aj tak je priehľadný)
-const VISIBLE_FROM = 0.002;   // hĺbka (jednotky scény), od ktorej voda začína byť vidieť
-const VISIBLE_FULL = 0.03;    // od tejto hĺbky je hladina úplne viditeľná
-const DEEP = 0.3;             // hĺbka, pri ktorej má voda najtmavšiu farbu
+const BELOW_GROUND = 0.05;    // suchý vrchol ďaleko od vody sa schová pod zem
+const VISIBLE_DEPTH = { from: 0.0005, to: 0.02 }; // stojaca voda: od akej hĺbky ju vidno
+const VISIBLE_FLOW = { from: 0.15, to: 0.5 };     // tečúca voda: od akej sily prúdu ju vidno (kaluž ~0,1)
+const WAVE_NORMAL = 6;        // zosilnenie sklonu vlny v normále (vlny sú nízke, odlesk ich ukáže)
+// Vlna z dopadu: polomer (bunky) a hĺbka vtlačenia na silu 1.
+const RIPPLE_RADIUS = 2.5;
+const RIPPLE_DEPTH = 0.15;
 
 const vertexShader = /* glsl */ `
-    attribute float aDepth;   // hĺbka vody vo vrchole
+    attribute float aDepth;   // hĺbka vody
+    attribute vec2 aFlow;     // prúd (smer · sila) v rovine xz
+    attribute vec2 aSlope;    // sklon vlny (dh/dx, dh/dz)
     varying float vDepth;
-    varying vec3 vWorld;      // poloha vo svete (vlnky, smer ku kamere)
+    varying vec2 vFlow;
+    varying vec2 vSlope;
+    varying vec3 vWorld;
 
     void main() {
         vDepth = aDepth;
+        vFlow = aFlow;
+        vSlope = aSlope;
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
     }
 `;
 
-// Normála hladiny = nahor, mierne rozkývaná súčtom sínusov v čase (vlnky) → odlesk sa hýbe.
-// Fresnel: zboku sa voda viac leskne, zhora cez ňu vidno dno. Hlbšia voda = tmavšia a menej priehľadná.
 const fragmentShader = /* glsl */ `
     uniform float uTime;
-    uniform vec3 uSunDir;     // smer k slnku (svet)
+    uniform vec3 uSunDir;
+    uniform vec3 uSky;
     varying float vDepth;
+    varying vec2 vFlow;
+    varying vec2 vSlope;
     varying vec3 vWorld;
 
+    ${waterShadeGLSL}
+
     void main() {
-        float visible = smoothstep(${VISIBLE_FROM.toFixed(3)}, ${VISIBLE_FULL.toFixed(3)}, vDepth);
+        float flow = length(vFlow);
+        float stream = smoothstep(${VISIBLE_FLOW.from.toFixed(3)}, ${VISIBLE_FLOW.to.toFixed(3)}, flow);
+        float visible = max(smoothstep(${VISIBLE_DEPTH.from.toFixed(4)}, ${VISIBLE_DEPTH.to.toFixed(3)}, vDepth), stream);
         if (visible <= 0.0) discard;
-        float deep = smoothstep(0.0, ${DEEP.toFixed(2)}, vDepth);
 
-        vec3 n = normalize(vec3(
-            0.08 * sin(vWorld.x * 6.0 + uTime * 2.0) + 0.05 * sin(vWorld.z * 9.0 - uTime * 3.0),
-            1.0,
-            0.08 * cos(vWorld.z * 7.0 + uTime * 2.5) + 0.05 * cos(vWorld.x * 8.0 - uTime * 1.7)));
+        // Normála: sklon vĺn z vlnovej rovnice + jemné chvenie len v tečúcej vode
+        // (smery pod rôznymi uhlami → žiadne „kosoštvorce“ zo súčtu sínusov v osiach).
+        vec2 slope = vSlope * ${WAVE_NORMAL.toFixed(1)};
+        slope += stream * 0.04 * vec2(
+            sin(dot(vWorld.xz, vec2(0.8, 0.6)) * 9.0 - uTime * 4.0),
+            sin(dot(vWorld.xz, vec2(-0.5, 0.87)) * 11.0 - uTime * 5.0));
+        vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 v = normalize(cameraPosition - vWorld);
-        float fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-        float spec = pow(max(dot(n, normalize(uSunDir + v)), 0.0), 120.0);
 
-        vec3 shallow = vec3(0.45, 0.72, 0.88);
-        vec3 deepColor = vec3(0.04, 0.22, 0.45);
-        vec3 color = mix(mix(shallow, deepColor, deep), vec3(0.75, 0.9, 1.0), fresnel * 0.6) + spec;
-        float alpha = visible * mix(mix(0.35, 0.8, deep), 1.0, fresnel);
-        gl_FragColor = vec4(color, alpha);
+        // Zboku ide pohľad cez viac vody → hrúbka = hĺbka / cos uhla pohľadu.
+        float thickness = vDepth / max(dot(n, v), 0.15);
+        vec4 c = waterShade(thickness, n, v, uSunDir, uSky);
+        // Svah vlny natočený k slnku je svetlejší, odvrátený tmavší → kruhy vidno z každého uhla.
+        c.rgb *= 1.0 + 1.5 * (dot(n, uSunDir) - uSunDir.y);
+
+        // Potok: svetlé pásiky bežia v smere prúdu (s = poloha pozdĺž prúdu, a = naprieč).
+        if (flow > 0.0001) {
+            vec2 dir = vFlow / flow;
+            float s = dot(vWorld.xz, dir);
+            float a = dot(vWorld.xz, vec2(-dir.y, dir.x));
+            float streak = pow(0.5 + 0.5 * sin(s * 4.0 - uTime * 5.0 + sin(a * 2.5) * 0.8), 4.0);
+            c.rgb += streak * stream * 0.12;
+            c.a = max(c.a, stream * (0.15 + 0.12 * streak));
+        }
+        gl_FragColor = vec4(c.rgb, c.a * visible);
     }
 `;
 
 export class WaterSurface {
     /**
-     * @param {THREE.Scene}  scene  scéna, do ktorej sa hladina pridá
-     * @param {GroundState}  state  stav zeme (water, elevation, width, height, size)
+     * @param {THREE.Scene}   scene        scéna, do ktorej sa hladina pridá
+     * @param {GroundState}   state        stav zeme (water, elevation, flowX, flowZ, mriežka)
      * @param {THREE.Vector3} sunPosition  poloha slnka (smer odlesku)
+     * @param {THREE.Color}   skyColor     farba oblohy (voda ju zboku odráža)
      */
-    constructor(scene, state, sunPosition) {
+    constructor(scene, state, sunPosition, skyColor) {
         this.state = state;
+        this.waves = new WaterWaves(state.width, state.height, state.cellSize);
         // Rovnaká mriežka ako terén (createGround) → vrchol i = bunka i.
         const geometry = new THREE.PlaneGeometry(state.size, state.size, state.width - 1, state.height - 1);
         geometry.rotateX(-Math.PI / 2);
+        const n = geometry.attributes.position.count;
         this.positions = geometry.attributes.position;
-        this.positions.setUsage(THREE.DynamicDrawUsage);
-        this.depths = new THREE.BufferAttribute(new Float32Array(this.positions.count), 1);
-        this.depths.setUsage(THREE.DynamicDrawUsage);
+        this.depths = new THREE.BufferAttribute(new Float32Array(n), 1);
+        this.flows = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
+        this.slopes = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
+        for (const a of [this.positions, this.depths, this.flows, this.slopes]) {
+            a.setUsage(THREE.DynamicDrawUsage);
+        }
         geometry.setAttribute('aDepth', this.depths);
+        geometry.setAttribute('aFlow', this.flows);
+        geometry.setAttribute('aSlope', this.slopes);
 
         this.material = new THREE.ShaderMaterial({
             uniforms: {
                 uTime: { value: 0 },
                 uSunDir: { value: sunPosition.clone().normalize() },
+                uSky: { value: skyColor.clone() },
             },
             vertexShader,
             fragmentShader,
@@ -91,21 +129,70 @@ export class WaterSurface {
     }
 
     /**
-     * Prenesie vodu zo stavu zeme na hladinu (volá sa v každom snímku).
+     * Vlny z dopadu do vody (guľa, neskôr strom); kde voda nie je, nestane sa nič.
+     * Vstup: x, z — miesto dopadu (svet), strength — sila 0..1. Výstup: žiadny.
+     */
+    ripple(x, z, strength) {
+        const { col, row } = this.state.toGrid(x, z);
+        this.waves.impulse(col, row, RIPPLE_RADIUS, RIPPLE_DEPTH * strength);
+    }
+
+    /**
+     * Krok vĺn a prenos vody zo stavu zeme na hladinu (volá sa v každom snímku).
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     update(dt) {
-        const { water, elevation } = this.state;
-        const y = this.positions.array;
+        const { width, height, water, elevation, flowX, flowZ, cellSize } = this.state;
+        this.waves.step(dt, water);
+        const wave = this.waves.wave;
+        const xyz = this.positions.array;
         const depth = this.depths.array;
-        for (let i = 0; i < water.length; i++) {
-            depth[i] = water[i];
-            y[i * 3 + 1] = water[i] > 0
-                ? elevation[i] + water[i] + ABOVE_GROUND
-                : elevation[i] - BELOW_GROUND;
+        const flow = this.flows.array;
+        const slope = this.slopes.array;
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                const i = row * width + col;
+                depth[i] = water[i];
+                // Prúd vyhladený so susedmi: voda tečie len v 4 smeroch, bez vyhladenia by sa smer
+                // medzi bunkami lámal a pásiky by robili cik-cak.
+                let fx = flowX[i] * 2;
+                let fz = flowZ[i] * 2;
+                let weight = 2;
+                if (col > 0) { fx += flowX[i - 1]; fz += flowZ[i - 1]; weight++; }
+                if (col < width - 1) { fx += flowX[i + 1]; fz += flowZ[i + 1]; weight++; }
+                if (row > 0) { fx += flowX[i - width]; fz += flowZ[i - width]; weight++; }
+                if (row < height - 1) { fx += flowX[i + width]; fz += flowZ[i + width]; weight++; }
+                flow[i * 2] = fx / weight;
+                flow[i * 2 + 1] = fz / weight;
+                if (water[i] > 0) {
+                    xyz[i * 3 + 1] = elevation[i] + water[i] + wave[i] + ABOVE_GROUND;
+                    // Sklon vlny z rozdielu susedov (na okraji mriežky jednostranne = 0).
+                    const l = col > 0 ? wave[i - 1] : wave[i];
+                    const r = col < width - 1 ? wave[i + 1] : wave[i];
+                    const u = row > 0 ? wave[i - width] : wave[i];
+                    const d = row < height - 1 ? wave[i + width] : wave[i];
+                    slope[i * 2] = (r - l) / (2 * cellSize);
+                    slope[i * 2 + 1] = (d - u) / (2 * cellSize);
+                } else {
+                    // Suchý vrchol: pri kaluži na hladinu najvyššieho mokrého suseda (mäkký okraj),
+                    // inak pod zem.
+                    let level = -Infinity;
+                    if (col > 0 && water[i - 1] > 0) level = Math.max(level, elevation[i - 1] + water[i - 1]);
+                    if (col < width - 1 && water[i + 1] > 0) level = Math.max(level, elevation[i + 1] + water[i + 1]);
+                    if (row > 0 && water[i - width] > 0) level = Math.max(level, elevation[i - width] + water[i - width]);
+                    if (row < height - 1 && water[i + width] > 0) level = Math.max(level, elevation[i + width] + water[i + width]);
+                    xyz[i * 3 + 1] = level > -Infinity
+                        ? Math.max(level, elevation[i]) + ABOVE_GROUND
+                        : elevation[i] - BELOW_GROUND;
+                    slope[i * 2] = 0;
+                    slope[i * 2 + 1] = 0;
+                }
+            }
         }
         this.positions.needsUpdate = true;
         this.depths.needsUpdate = true;
+        this.flows.needsUpdate = true;
+        this.slopes.needsUpdate = true;
         this.material.uniforms.uTime.value += dt;
     }
 }

@@ -52,11 +52,12 @@ export class App {
             absorbency: groundAbsorbency(geometry),
         });
         this.groundView = new GroundView(this.ground, this.groundState);
-        this.waterSurface = new WaterSurface(this.scene, this.groundState, this.scene.getObjectByName('sun').position);
+        this.waterSurface = new WaterSurface(this.scene, this.groundState,
+            this.scene.getObjectByName('sun').position, this.scene.background);
         this.aimCursor = new AimCursor(this.scene);       // kurzor na zemi = miesto dopadu
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
         this.fire = new FireFx(this.scene);               // efekt ohňa (častice)
-        this.water = new WaterFx(this.scene);             // efekt vody (guľa + kvapky)
+        this.water = new WaterFx(this.scene, this.scene.getObjectByName('sun').position, this.scene.background);             // efekt vody (guľa + kvapky)
         this.timer = new THREE.Timer(); // čas medzi snímkami pre animácie (od V1)
         this.hand = null;               // HandTracker; null = bez kamery/modelu → len myš
         this.preview = null;            // HandPreview (náhľad kamery s bodmi); null = bez kamery
@@ -176,6 +177,7 @@ export class App {
                 this.water.splash(p.ball, p.impact, normal, p.power, puddle);
             }
             this.groundState.hit(p.element, p.impact.x, p.impact.z, p.power);
+            this.waterSurface.ripple(p.impact.x, p.impact.z, Math.max(p.power, 0.5)); // kruhy na kaluži
             return false; // dopadlo → zo zoznamu preč
         });
     }

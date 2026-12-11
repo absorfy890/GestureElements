@@ -10,6 +10,7 @@
  *           v update().
  *           Nový živel = nová veličina. Nezávisí od Three.js.
  */
+import { cellSquare } from './grid.js';
 
 // Dopad podľa živlu: ktorú veličinu mení, polomer (jednotky scény) a koľko pridá v strede.
 // Voda pridá vodu na povrch (hĺbka v jednotkách scény), nie priamo vlhkosť pôdy.
@@ -24,9 +25,15 @@ const SPLASH_RING = 1.8;
 const SPLASH_PUSH = 0.7;
 // Voda na povrchu: steká k susedovi s nižšou hladinou (zem + voda), FLOW_RATE = podiel rozdielu
 // hladín za sekundu; FLOW_STEP_MAX drží výpočet stabilný (4 susedia · 0,12 < 0,5 → bez kmitania).
-const FLOW_RATE = 6;
+const FLOW_RATE = 2;
 const FLOW_STEP_MAX = 0.12;
+// Tenká vrstva vody ostane „prilepená“ na povrchu; ďalej tečie len to, čo je nad ňou. Bunka sa
+// teda musí najprv namočiť, až potom voda postúpi → čelo potoka sa plazí, neskočí cez celý svah.
+const WET_FILM = 0.01;
 const WATER_MAX = 1;          // najväčšia hĺbka vody v bunke (jednotky scény)
+// Prúd (na zobrazenie potoka): kam a koľko vody z bunky odteká, vyhladené v čase (FLOW_SMOOTH/s),
+// aby smer a sila nepreskakovali zo snímky na snímku.
+const FLOW_SMOOTH = 6;
 // Vsakovanie: z vody na povrchu do vlhkosti pôdy podľa nasiakavosti bunky (piesok 1, skala 0).
 const ABSORB_RATE = 0.006;    // hĺbka vody/s pri nasiakavosti 1 (tenká vrstva po celej stope vsiakne rýchlo)
 const ABSORB_TO_MOISTURE = 100; // hĺbka 0,01 vsiaknutej vody = plne mokrá pôda
@@ -76,6 +83,10 @@ export class GroundState {
         this.elevation = elevation ?? new Float32Array(n);                // výška zeme (jednotky scény)
         this.absorbency = absorbency ?? new Float32Array(n).fill(1);    // piesok 1, skala 0
         this.flowDelta = new Float32Array(n); // pomocné pole stekania (zmena vody v jednom kroku)
+        this.flowX = new Float32Array(n);     // čistý prúd vody cez bunku (hĺbka/s · smer), x zložka
+        this.flowZ = new Float32Array(n);     // z zložka
+        this.stepFlowX = new Float32Array(n); // pomocné: prúd v jednom kroku
+        this.stepFlowZ = new Float32Array(n);
         this.burning = new Uint32Array(n);   // indexy horiacich buniek (prvých burningCount platí)
         this.burningCount = 0;
     }
@@ -111,11 +122,7 @@ export class GroundState {
     addAround(field, x, z, radius, amount) {
         const { col, row } = this.toGrid(x, z);
         const r = radius / this.cellSize; // polomer v bunkách
-        // Prechádzať len štvorec okolo kruhu (nie celú mriežku), orezaný na okraje.
-        const c0 = Math.max(0, Math.ceil(col - r));
-        const c1 = Math.min(this.width - 1, Math.floor(col + r));
-        const r0 = Math.max(0, Math.ceil(row - r));
-        const r1 = Math.min(this.height - 1, Math.floor(row + r));
+        const { c0, c1, r0, r1 } = cellSquare(col, row, r, this.width, this.height);
         for (let rr = r0; rr <= r1; rr++) {
             for (let cc = c0; cc <= c1; cc++) {
                 const d = Math.hypot(cc - col, rr - row);
@@ -165,10 +172,7 @@ export class GroundState {
         const { col, row } = this.toGrid(x, z);
         const inner = (radius * SPLASH_RADIUS) / this.cellSize; // polomery v bunkách
         const outer = (radius * SPLASH_RING) / this.cellSize;
-        const c0 = Math.max(0, Math.ceil(col - outer));
-        const c1 = Math.min(this.width - 1, Math.floor(col + outer));
-        const r0 = Math.max(0, Math.ceil(row - outer));
-        const r1 = Math.min(this.height - 1, Math.floor(row + outer));
+        const { c0, c1, r0, r1 } = cellSquare(col, row, outer, this.width, this.height);
         let taken = 0;
         let ringCells = 0;
         for (let rr = r0; rr <= r1; rr++) {
@@ -201,45 +205,63 @@ export class GroundState {
     /**
      * Stekanie vody: každá bunka pošle časť vody susedom (4-okolie), ktorých hladina (zem + voda) je
      * nižšia, úmerne rozdielu hladín; viac, než má, poslať nemôže. Zmeny sa zbierajú vo flowDelta
-     * a použijú naraz (výsledok nezávisí od poradia buniek). Okraj terénu je stena.
+     * a použijú naraz (výsledok nezávisí od poradia buniek). Okraj terénu je stena. Zároveň zapíše
+     * vyhladený čistý prúd cez bunku (flowX, flowZ) na zobrazenie potoka: každý presun vody sa
+     * pripočíta odosielateľovi aj príjemcovi v smere pohybu → v pokojnej kaluži sa výmena tam a späť
+     * vyruší (0), v potoku sa prítok zhora a odtok dole sčítajú.
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     flowWater(dt) {
-        const { width, height, water, elevation, flowDelta } = this;
+        const { width, height, water, elevation, flowDelta, flowX, flowZ, stepFlowX, stepFlowZ } = this;
         const k = Math.min(FLOW_RATE * dt, FLOW_STEP_MAX);
+        const smooth = 1 - Math.exp(-FLOW_SMOOTH * dt);
         const neighbors = [0, 0, 0, 0];
+        const dirX = [0, 0, 0, 0]; // smer k susedovi (−1, 0, +1)
+        const dirZ = [0, 0, 0, 0];
         const drops = [0, 0, 0, 0];
         flowDelta.fill(0);
+        stepFlowX.fill(0);
+        stepFlowZ.fill(0);
         for (let row = 0; row < height; row++) {
             for (let col = 0; col < width; col++) {
                 const i = row * width + col;
-                if (water[i] <= 0) {
+                const movable = water[i] - WET_FILM;
+                if (movable <= 0) {
                     continue;
                 }
                 const level = elevation[i] + water[i];
                 let count = 0;
                 let total = 0;
-                // Susedia v mriežke (mimo okraja nie sú → stena).
-                if (col > 0) neighbors[count++] = i - 1;
-                if (col < width - 1) neighbors[count++] = i + 1;
-                if (row > 0) neighbors[count++] = i - width;
-                if (row < height - 1) neighbors[count++] = i + width;
+                // Susedia v mriežke (mimo okraja nie sú → stena) a smer k nim.
+                if (col > 0) { neighbors[count] = i - 1; dirX[count] = -1; dirZ[count++] = 0; }
+                if (col < width - 1) { neighbors[count] = i + 1; dirX[count] = 1; dirZ[count++] = 0; }
+                if (row > 0) { neighbors[count] = i - width; dirX[count] = 0; dirZ[count++] = -1; }
+                if (row < height - 1) { neighbors[count] = i + width; dirX[count] = 0; dirZ[count++] = 1; }
                 for (let n = 0; n < count; n++) {
                     const j = neighbors[n];
                     drops[n] = Math.max(0, level - elevation[j] - water[j]);
                     total += drops[n];
                 }
-                if (total === 0) {
-                    continue;
-                }
-                // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac celú vodu bunky.
-                const scale = Math.min(k, water[i] / total);
-                for (let n = 0; n < count; n++) {
-                    const flow = drops[n] * scale;
-                    flowDelta[neighbors[n]] += flow;
-                    flowDelta[i] -= flow;
+                if (total > 0) {
+                    // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac vodu nad vrstvou.
+                    const scale = Math.min(k, movable / total);
+                    for (let n = 0; n < count; n++) {
+                        const flow = drops[n] * scale;
+                        flowDelta[neighbors[n]] += flow;
+                        flowDelta[i] -= flow;
+                        // smer pohybu sa pripočíta odosielateľovi aj príjemcovi
+                        stepFlowX[i] += dirX[n] * flow;
+                        stepFlowZ[i] += dirZ[n] * flow;
+                        stepFlowX[neighbors[n]] += dirX[n] * flow;
+                        stepFlowZ[neighbors[n]] += dirZ[n] * flow;
+                    }
                 }
             }
+        }
+        const rate = dt > 0 ? 0.5 / dt : 0; // množstvo za krok → za sekundu (každý presun 2× → ½)
+        for (let i = 0; i < flowX.length; i++) {
+            flowX[i] += (stepFlowX[i] * rate - flowX[i]) * smooth;
+            flowZ[i] += (stepFlowZ[i] * rate - flowZ[i]) * smooth;
         }
         for (let i = 0; i < water.length; i++) {
             water[i] = Math.min(WATER_MAX, Math.max(0, water[i] + flowDelta[i]));

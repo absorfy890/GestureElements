@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { ParticleSystem } from './particles.js';
+import { waterShadeGLSL } from './waterShading.js';
 
 const CAPACITY = 2000;   // najviac kvapiek naraz
 const GRAVITY = -9.8;    // kvapky padajú (jednotky/s²)
@@ -22,6 +23,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 // V ruke rastie so silou (intent.power 0..1) od HAND_MIN-násobku po plný polomer.
 const BALL_RADIUS = 0.12;        // jednotky scény (kotva ruky je 1,5 pred kamerou)
 const HAND_MIN = 0.3;
+const BALL_THICKNESS = 0.6;      // „hrúbka“ vody v strede gule pre farbu (prehnaná, guľa je malá)
 const WOBBLE = 0.12;             // ako veľmi sa povrch gule chveje (podiel polomeru)
 // Slza za letu: dĺžka chvosta (uTail) = TAIL_PER_SPEED · rýchlosť, najviac TAIL_MAX. Objem vody sa
 // zachová — čím dlhší chvost, tým menšia hlava (tailVolume). TAIL_NARROW = zúženie špičky (0..1).
@@ -64,8 +66,8 @@ const ballVertexShader = /* glsl */ `
     uniform float uTime;
     uniform float uWobble;
     uniform float uTail;    // 0 = guľa (v ruke), > 0 = slza (za letu)
-    varying vec3 vNormal;   // normála v súradniciach kamery
-    varying vec3 vView;     // smer od povrchu ku kamere
+    varying vec3 vNormal;   // normála vo svete
+    varying vec3 vWorld;    // poloha vo svete (smer ku kamere)
 
     void main() {
         vec3 p = position;  // jednotková sféra (veľkosť dáva mesh.scale)
@@ -81,26 +83,29 @@ const ballVertexShader = /* glsl */ `
             p = (instanceMatrix * vec4(p, 1.0)).xyz;
             n = mat3(instanceMatrix) * n;
         #endif
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-        vNormal = normalize(normalMatrix * n);
-        vView = normalize(-mvPosition.xyz);
-        gl_Position = projectionMatrix * mvPosition;
+        vec4 world = modelMatrix * vec4(p, 1.0);
+        vWorld = world.xyz;
+        vNormal = normalize(mat3(modelMatrix) * n);
+        gl_Position = projectionMatrix * viewMatrix * world;
     }
 `;
 
-// Fresnelov jav: tam, kde sa na povrch pozeráme šikmo (okraj gule), voda viac odráža → svetlejšia
-// a menej priehľadná; v strede je tmavšia a priehľadnejšia. Odlesk = Blinn-Phong od pevného svetla.
+// Farba gule = tá istá voda ako na zemi (waterShade): hrúbka vody, ktorou sa pozeráme, je v strede
+// gule najväčšia (priemer) a k okraju klesá na 0; zboku odráža oblohu (Fresnel), odlesk slnka.
 const ballFragmentShader = /* glsl */ `
+    uniform vec3 uSunDir;
+    uniform vec3 uSky;
+    uniform float uThickness;   // hrúbka vody v strede gule (jednotky scény)
     varying vec3 vNormal;
-    varying vec3 vView;
+    varying vec3 vWorld;
+
+    ${waterShadeGLSL}
 
     void main() {
         vec3 n = normalize(vNormal);
-        float fresnel = pow(1.0 - max(dot(n, vView), 0.0), 2.5);
-        vec3 light = normalize(vec3(0.3, 0.8, 0.5));      // smer svetla (v súradniciach kamery)
-        float spec = pow(max(dot(n, normalize(light + vView)), 0.0), 60.0);
-        vec3 color = mix(vec3(0.05, 0.3, 0.6), vec3(0.6, 0.88, 1.0), fresnel) + spec;
-        gl_FragColor = vec4(color, mix(0.35, 0.75, fresnel));
+        vec3 v = normalize(cameraPosition - vWorld);
+        vec4 c = waterShade(uThickness * max(dot(n, v), 0.0), n, v, uSunDir, uSky);
+        gl_FragColor = vec4(c.rgb, max(c.a, 0.25)); // malá guľa: aspoň trochu viditeľná aj v strede
     }
 `;
 
@@ -189,9 +194,15 @@ function rand(a, b) {
 }
 
 export class WaterFx {
-    /** @param {THREE.Scene} scene  scéna, do ktorej sa voda pridá */
-    constructor(scene) {
+    /**
+     * @param {THREE.Scene}   scene        scéna, do ktorej sa voda pridá
+     * @param {THREE.Vector3} sunPosition  poloha slnka (odlesk)
+     * @param {THREE.Color}   skyColor     farba oblohy (voda ju zboku odráža)
+     */
+    constructor(scene, sunPosition, skyColor) {
         this.scene = scene;
+        this.sunDir = sunPosition.clone().normalize();
+        this.skyColor = skyColor.clone();
         const drops = new THREE.ShaderMaterial({
             uniforms: {
                 uPixelScale: { value: 1 },
@@ -228,7 +239,14 @@ export class WaterFx {
      */
     createBallMaterial(tail) {
         return new THREE.ShaderMaterial({
-            uniforms: { uTime: this.time, uWobble: { value: WOBBLE }, uTail: { value: tail } },
+            uniforms: {
+                uTime: this.time,
+                uWobble: { value: WOBBLE },
+                uTail: { value: tail },
+                uSunDir: { value: this.sunDir },
+                uSky: { value: this.skyColor },
+                uThickness: { value: BALL_THICKNESS },
+            },
             vertexShader: ballVertexShader,
             fragmentShader: ballFragmentShader,
             transparent: true,
