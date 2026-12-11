@@ -23,7 +23,7 @@ const GRAVITY = -9.8;    // kvapky padajú (jednotky/s²)
 
 // Guľa vody: rovnaká v ruke aj za letu (vyletí tá istá guľa, ďalej ju zmenšuje len perspektíva).
 // V ruke rastie so silou (intent.power 0..1) od HAND_MIN-násobku po plný polomer.
-const BALL_RADIUS = 0.12;        // jednotky scény (kotva ruky je 1,5 pred kamerou)
+const BALL_RADIUS = 0.3;        // jednotky scény (kotva ruky je 1,5 pred kamerou)
 const HAND_MIN = 0.3;
 const BALL_THICKNESS = 0.6;      // „hrúbka“ vody v strede gule pre farbu (prehnaná, guľa je malá)
 const WOBBLE = 0.12;             // ako veľmi sa povrch gule chveje (podiel polomeru)

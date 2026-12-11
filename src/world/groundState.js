@@ -3,11 +3,11 @@
  * Modul:    world/groundState.js — stav zeme (bunkový automat)
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
- * Verzia:   0.3 (V1)
+ * Verzia:   0.4 (V2)
  * Popis:    Mriežka buniek nad terénom (bunka = vrchol terénu). Každá bunka drží nezávislé
- *           veličiny (teplo, vlhkosť pôdy, palivo, spálenina, voda na povrchu); živly ich menia
- *           pri dopade, pravidlá (horenie, vyhasínanie, stekanie a vsakovanie vody, vysychanie)
- *           v update().
+ *           veličiny (teplo, vlhkosť pôdy, palivo, spálenina, voda na povrchu, para); živly ich
+ *           menia pri dopade, pravidlá v update(): horenie a jeho šírenie (perkolácia), voda
+ *           hasí a teplo ju vyparuje na paru, stekanie a vsakovanie vody, vysychanie.
  *           Nový živel = nová veličina. Nezávisí od Three.js.
  */
 import { cellSquare } from './grid.js';
@@ -16,7 +16,7 @@ import { cellSquare } from './grid.js';
 // Voda pridá vodu na povrch (hĺbka v jednotkách scény), nie priamo vlhkosť pôdy.
 const HIT = {
     fire: { field: 'heat', radius: 1.5, amount: 1 },
-    water: { field: 'water', radius: 1.5, amount: 0.3 },
+    water: { field: 'water', radius: 0.8, amount: 0.3 },
 };
 // Rozšplechnutie: každý dopad vytlačí z kruhu SPLASH_RADIUS · polomer dopadu podiel vody
 // SPLASH_PUSH (· sila) do medzikružia až po SPLASH_RING-násobok polomeru; späť ju vráti stekanie.
@@ -46,10 +46,24 @@ const EVAPORATE_RATE = 0.002; // hĺbka vody/s (neskôr rýchlejšie od tepla)
 const COOL_RATE = 0.1; // teplo: z 1 na 0 za 10 s
 const DRY_RATE = 0.02;  // vlhkosť: z 1 na 0 za 50 s
 // Horenie: bunka s palivom sa pri dostatočnom teple zapáli, palivo postupne zhorí na spáleninu;
-// kým horí, oheň ju sám udržuje horúcu. Šírenie na susedov je až vo V2.
-const IGNITE_HEAT = 0.3; // od tohto tepla bunka s palivom horí
+// kým horí, oheň ju sám udržuje horúcu.
+const IGNITE_HEAT = 0.3; // od tohto tepla suchá bunka s palivom horí
+const WET_IGNITE = 0.6;  // mokrá pôda potrebuje viac tepla: prah = IGNITE_HEAT + vlhkosť · WET_IGNITE
 const BURN_TIME = 6;     // s — za koľko zhorí plné palivo
 const BURN_HEAT = 0.75;  // teplo horiacej bunky neklesne pod túto hodnotu
+const HEAT_DRY = 0.5;    // horúca pôda vysychá rýchlejšie: + teplo · HEAT_DRY vlhkosti/s
+// Šírenie ohňa (perkolácia): kým bunka horí plným palivom (BURN_TIME), zapáli každého zo 4 susedov
+// s pravdepodobnosťou SPREAD_CHANCE · palivo · (1 − vlhkosť) · sklon. Na štvorcovej mriežke je prah
+// perkolácie ≈ 0,5: pod ním požiar po pár bunkách sám zhasne, nad ním sa šíri ďalej.
+const SPREAD_CHANCE = 0.42; // rovina, plné palivo, sucho → tesne pod prahom (malé nepravidelné škvrny)
+const SPREAD_UPHILL = 0.6;  // sklon: · (1 + SPREAD_UPHILL · stúpanie k susedovi), oheň ide hore svahom
+// Voda a oheň: stojaca voda bunku nenechá horieť a odoberá jej teplo; odobraté teplo vodu vyparí
+// na paru (čím viac tepla voda zobrala, tým viac pary a tým menej vody ostane).
+const QUENCH_DEPTH = 0.01;  // od tejto hĺbky vody bunka nehorí
+const QUENCH_RATE = 40;     // voda berie teplo: hĺbka · QUENCH_RATE tepla za sekundu
+const BOIL_PER_HEAT = 0.03; // hĺbka vody odparená jednou jednotkou odobratého tepla
+const STEAM_PER_HEAT = 1.5; // para (0..1) z jednej jednotky odobratého tepla
+const STEAM_FADE = 0.4;     // para sa rozplynie: −STEAM_FADE/s
 // Kúdol (sadze): aj nehoriaca horúca bunka (okraj požiaru, skala) trochu sčernie → spálenina má
 // plynulý okraj namiesto skoku 1 → 0 medzi susednými bunkami.
 const SCORCH_FROM = 0.1; // od tohto tepla začína černieť
@@ -91,8 +105,10 @@ export class GroundState {
         this.flowZ = new Float32Array(n);     // z zložka
         this.stepFlowX = new Float32Array(n); // pomocné: prúd v jednom kroku
         this.stepFlowZ = new Float32Array(n);
+        this.steam = new Float32Array(n);    // para nad bunkou 0..1 (z vody odparenej teplom)
         this.burning = new Uint32Array(n);   // indexy horiacich buniek (prvých burningCount platí)
         this.burningCount = 0;
+        this.random = Math.random;           // zdroj náhody šírenia ohňa (testy ho môžu nahradiť)
     }
 
     /**
@@ -274,26 +290,35 @@ export class GroundState {
     }
 
     /**
-     * Krok pravidiel automatu: stekanie vody, horenie (zapálenie, spotreba paliva, spálenina), kúdol
-     * horúcich buniek, vyhasínanie, vsakovanie a vyparovanie vody, vysychanie pôdy; zároveň zoznam
-     * horiacich buniek (burning, burningCount).
+     * Krok pravidiel automatu: stekanie vody, voda proti ohňu (chladenie, var → para), horenie
+     * (prah podľa vlhkosti, spotreba paliva, spálenina), kúdol horúcich buniek, vyhasínanie,
+     * vsakovanie a vyparovanie vody, vysychanie pôdy (rýchlejšie v teple), šírenie ohňa na susedov;
+     * zároveň zoznam horiacich buniek (burning, burningCount).
      * Vstup: dt — čas od minulého kroku v sekundách. Výstup: žiadny.
      */
     update(dt) {
         const cool = COOL_RATE * dt;
-        const dry = DRY_RATE * dt;
         const burn = dt / BURN_TIME;
         const absorb = ABSORB_RATE * dt;
         const evaporate = EVAPORATE_RATE * dt;
+        const steamFade = STEAM_FADE * dt;
         this.flowWater(dt);
-        const { heat, moisture, fuel, burnt, burning, water, absorbency } = this;
+        const { heat, moisture, fuel, burnt, burning, water, absorbency, steam } = this;
         let count = 0;
         for (let i = 0; i < heat.length; i++) {
             heat[i] = Math.max(0, heat[i] - cool);
+            steam[i] = Math.max(0, steam[i] - steamFade);
+            if (water[i] > 0 && heat[i] > 0) {
+                const taken = Math.min(heat[i], water[i] * QUENCH_RATE * dt); // voda berie teplo
+                heat[i] -= taken;
+                water[i] = Math.max(0, water[i] - taken * BOIL_PER_HEAT);     // … a mení sa na paru
+                steam[i] = Math.min(1, steam[i] + taken * STEAM_PER_HEAT);
+            }
             if (heat[i] > SCORCH_FROM) {
                 burnt[i] = Math.max(burnt[i], SCORCH_MAX * smoothstep(heat[i], SCORCH_FROM, IGNITE_HEAT));
             }
-            if (fuel[i] > 0 && heat[i] >= IGNITE_HEAT) {
+            const ignite = IGNITE_HEAT + moisture[i] * WET_IGNITE;
+            if (fuel[i] > 0 && heat[i] >= ignite && water[i] < QUENCH_DEPTH) {
                 const used = Math.min(fuel[i], burn); // palivo → spálenina
                 fuel[i] -= used;
                 burnt[i] = Math.min(1, burnt[i] + used);
@@ -305,8 +330,43 @@ export class GroundState {
                 moisture[i] = Math.min(1, moisture[i] + soaked * ABSORB_TO_MOISTURE);
                 water[i] = Math.max(0, water[i] - soaked - evaporate);
             }
-            moisture[i] = Math.max(0, moisture[i] - dry);
+            moisture[i] = Math.max(0, moisture[i] - (DRY_RATE + heat[i] * HEAT_DRY) * dt);
         }
         this.burningCount = count;
+        this.spreadFire(dt);
+    }
+
+    /**
+     * Šírenie ohňa: horiaca bunka zapáli suseda za celý čas horenia (BURN_TIME) s pravdepodobnosťou
+     * P = SPREAD_CHANCE · palivo · (1 − vlhkosť) · sklon; za jeden krok teda 1 − (1 − P)^(dt/BURN_TIME),
+     * nezávisle od FPS. Zapálený sused dostane teplo BURN_HEAT; horieť začne v ďalšom kroku, ak to
+     * dovolí jeho vlhkosť a voda.
+     * Vstup: dt — čas kroku v sekundách. Výstup: žiadny.
+     */
+    spreadFire(dt) {
+        const { width, height, heat, moisture, fuel, water, elevation, burning, cellSize } = this;
+        const stepShare = dt / BURN_TIME; // aká časť času horenia uplynula za tento krok
+        for (let k = 0; k < this.burningCount; k++) {
+            const i = burning[k];
+            const col = i % width;
+            const row = (i - col) / width;
+            for (let n = 0; n < 4; n++) {
+                const c = col + (n === 0 ? 1 : n === 1 ? -1 : 0);
+                const r = row + (n === 2 ? 1 : n === 3 ? -1 : 0);
+                if (c < 0 || r < 0 || c >= width || r >= height) {
+                    continue;
+                }
+                const j = r * width + c;
+                if (fuel[j] <= 0 || heat[j] >= BURN_HEAT || water[j] >= QUENCH_DEPTH) {
+                    continue;
+                }
+                const rise = (elevation[j] - elevation[i]) / cellSize; // > 0 = sused je vyššie
+                const slope = Math.max(0.2, 1 + SPREAD_UPHILL * rise);
+                const chance = Math.min(0.99, SPREAD_CHANCE * fuel[j] * (1 - moisture[j]) * slope);
+                if (this.random() < 1 - Math.pow(1 - chance, stepShare)) {
+                    heat[j] = BURN_HEAT;
+                }
+            }
+        }
     }
 }

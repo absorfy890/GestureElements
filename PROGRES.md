@@ -123,6 +123,16 @@ Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tab
   s výškou bunky samej → odraz); podkroky podľa Courantovho čísla (≤ 0,5); `SETTLE` vráti hladinu.
   Testy: nepresakuje na sucho, stabilné aj pri dt 0,1.
 - `world/grid.js` `cellSquare`, `fx/fxMath.js` `rand`/`upToNormal`, `SKY_COLOR`/`SUN_POSITION`.
+- **Interakcie ohňa a vody** (`GroundState.update`, `spreadFire`, Deň 2):
+  šírenie = perkolácia: horiaca bunka zapáli suseda za čas horenia s P = `SPREAD_CHANCE 0,42` ·
+  palivo · (1 − vlhkosť) · sklon (`1 + SPREAD_UPHILL 0,6 · stúpanie`); za krok `1 − (1−P)^(dt/BURN_TIME)`
+  (nezávislé od FPS). Prah perkolácie štvorcovej mriežky ≈ 0,5 → na rovine požiar sám zhasne
+  (merania: 0,42 → 100–700 buniek; 0,55 → ~3500 a ďalej; 0,65 → ~7000). Hore svahom nad prahom.
+  Na reálnom teréne: 174 buniek, zhaslo samo za ~70 s, roztrhaný okraj, ťahá sa hore svahom.
+  Mokrá pôda: prah zapálenia `IGNITE_HEAT + vlhkosť · WET_IGNITE 0,6`, teplo suší (`HEAT_DRY`).
+  Voda: od `QUENCH_DEPTH 0,01` bunka nehorí; voda berie teplo (`QUENCH_RATE · hĺbka`/s), odobraté
+  teplo vyparí vodu (`BOIL_PER_HEAT`) na paru (`steam`, `STEAM_PER_HEAT`, mizne `STEAM_FADE`).
+  Testy: horiacich 31 → po vode 0, para max 1,0; mokrý pás drží oheň ~16 s (potom vyschne).
 
 - Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
 - Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.
