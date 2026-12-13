@@ -157,6 +157,23 @@ export function groundAbsorbency(geometry) {
 }
 
 /**
+ * Tvrdosť zeme podľa pásiem: piesok 0, tráva a les 0,5, skala 1 — určuje hĺbku krátera a úlomky.
+ * Vstup: geometry — geometria zeme (createGround). Výstup: Float32Array 0..1, jedna hodnota na vrchol.
+ */
+export function groundHardness(geometry) {
+    return perVertex(geometry, (h, ny) => 1 - notRock(h, ny) * (1 - 0.5 * inBand(h, SAND_TO_GRASS)));
+}
+
+/**
+ * Rovná výšková mapa (samé nuly) — keď sa obrázok nenačíta; zem sa dá aj tak deformovať (krátery).
+ * Vstup: žiadny. Výstup: { width, height, heights } ako loadHeightmap.
+ */
+export function flatHeightmap() {
+    const size = FLAT_SEGMENTS + 1;
+    return { width: size, height: size, heights: new Float32Array(size * size) };
+}
+
+/**
  * Výška zeme v každom vrchole (jednotky scény) — po nej steká voda v GroundState.
  * Vstup: geometry — geometria zeme (createGround). Výstup: Float32Array, jedna hodnota na vrchol.
  */

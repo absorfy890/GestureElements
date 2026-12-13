@@ -13,15 +13,18 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRenderer, createCamera, createScene, SKY_COLOR, SUN_POSITION } from './world/sceneSetup.js';
 import {
     createGround, createHeightSampler, normalAt, groundFuel, groundElevation, groundAbsorbency,
-    GROUND_SIZE, FLAT_SEGMENTS,
+    GROUND_SIZE, groundHardness, flatHeightmap,
 } from './world/terrain.js';
 import { GroundState } from './world/groundState.js';
 import { GroundView } from './world/groundView.js';
 import { WaterSurface } from './world/waterSurface.js';
+import { Craters } from './world/craters.js';
 import { AimCursor, TrajectoryLine, launchFromAim, computeTrajectory, handAnchor } from './cast/aim.js';
 import { Projectiles } from './cast/projectiles.js';
 import { FireFx } from './fx/fire.js';
 import { WaterFx } from './fx/water.js';
+import { SteamFx } from './fx/steam.js';
+import { DebrisFx } from './fx/debris.js';
 import { MouseInput } from './input/mouse.js';
 import { HandInput, ELEMENT_ICON } from './input/handInput.js';
 import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
@@ -34,6 +37,7 @@ export class App {
      * @param {object|null} heightmap  výšková mapa (loadHeightmap); null = rovná zem
      */
     constructor(container, heightmap = null) {
+        heightmap ??= flatHeightmap(); // aj rovná zem má mapu → krátery menia výšku pre balistiku
         this.container = container;
         this.renderer = createRenderer();
         this.camera = createCamera(window.innerWidth / window.innerHeight);
@@ -41,10 +45,9 @@ export class App {
         this.ground = createGround(heightmap);   // zem: dopadajú na ňu živly
         this.scene.add(this.ground);
         this.heightAt = createHeightSampler(heightmap); // (x, z) → výška zeme (balistika, bunky)
-        // Stav zeme: bunka = vrchol terénu (rovná zem má rovnako FLAT_SEGMENTS + 1 vrcholov).
-        const cells = heightmap ?? { width: FLAT_SEGMENTS + 1, height: FLAT_SEGMENTS + 1 };
+        // Stav zeme: bunka = vrchol terénu = pixel výškovej mapy.
         const geometry = this.ground.geometry;
-        this.groundState = new GroundState(cells.width, cells.height, GROUND_SIZE, {
+        this.groundState = new GroundState(heightmap.width, heightmap.height, GROUND_SIZE, {
             fuel: groundFuel(geometry),
             elevation: groundElevation(geometry),
             absorbency: groundAbsorbency(geometry),
@@ -58,8 +61,13 @@ export class App {
             fire: new FireFx(this.scene, this.groundState, this.heightAt),
             water: new WaterFx(this.scene, SUN_POSITION, SKY_COLOR),
         };
+        // Reakcie zeme (nie živly): para nad horúcou vodou, krátery a úlomky pri dopade.
+        this.steam = new SteamFx(this.scene, this.groundState, this.heightAt);
+        this.debris = new DebrisFx(this.scene, this.heightAt);
+        const craters = new Craters(this.ground, heightmap, this.groundState, groundHardness(geometry));
         this.projectiles = new Projectiles(this.effects, {
             groundState: this.groundState, waterSurface: this.waterSurface, heightAt: this.heightAt,
+            craters, debris: this.debris,
         });
         this.timer = new THREE.Timer(); // čas medzi snímkami pre animácie (od V1)
         this.lastShot = null;           // hod z posledného snímku mierenia { start, velocity, gravity, impact, time } alebo null
@@ -120,7 +128,7 @@ export class App {
     }
 
     /**
-     * Efekty: živel v ruke počas castu (ostatné skryté), letiace kúzla, krok efektov.
+     * Efekty: živel v ruke počas castu (ostatné skryté), letiace kúzla, krok efektov, para a úlomky.
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     updateFx(dt) {
@@ -138,6 +146,8 @@ export class App {
         for (const fx of Object.values(this.effects)) {
             fx.update(dt, this.camera, viewportHeight);
         }
+        this.steam.update(dt, this.camera, viewportHeight);
+        this.debris.update(dt);
     }
 
     /**

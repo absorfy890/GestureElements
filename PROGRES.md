@@ -133,6 +133,15 @@ Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tab
   Voda: od `QUENCH_DEPTH 0,01` bunka nehorí; voda berie teplo (`QUENCH_RATE · hĺbka`/s), odobraté
   teplo vyparí vodu (`BOIL_PER_HEAT`) na paru (`steam`, `STEAM_PER_HEAT`, mizne `STEAM_FADE`).
   Testy: horiacich 31 → po vode 0, para max 1,0; mokrý pás drží oheň ~16 s (potom vyschne).
+- **Krátery, úlomky, para** (Deň 2): `world/craters.js` `Craters.dig` — miska `−D·(1 − (d/R)²)`
+  do `RADIUS 1,3`, za ňou val `sin` (`RIM_HEIGHT 0,25 · D`); `D = 0,6 · sila · (1 − 0,85 · tvrdosť)`;
+  `groundHardness` (piesok 0, tráva 0,5, skala 1) z tých istých pásiem. Mení naraz vrcholy zeme
+  (+ `computeVertexNormals`), výškovú mapu (→ `heightAt`, balistika) aj `GroundState.elevation`
+  (voda steká do krátera). Rovná zem má tiež mapu (`flatHeightmap`). Kope len oheň (`DEPTH`).
+  Merania: piesok 0,55, tráva 0,36, skala 0,11; voda 0. `fx/debris.js`: `InstancedMesh` mnohostenov,
+  parabola + odraz (`BOUNCE 0,3`), ležia, zmenšia sa; piesok 30 drobných, hlina 12, skala 5 nízko.
+  `fx/steam.js`: chumáče z buniek so `steam` (rast 0,6→2,6, normálne miešanie, nie aditívne).
+  Projectiles.hit: `craters.dig` → ak kopalo, `debris.burst` (bez vetvenia podľa živlu).
 
 - Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
 - Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.

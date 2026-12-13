@@ -27,13 +27,15 @@ export class Projectiles {
     /**
      * @param {object}       effects       efekty živlov podľa názvu ({ fire: FireFx, water: WaterFx })
      * @param {object}       world         svet, do ktorého kúzla dopadajú:
-     *                                      { groundState, waterSurface, heightAt }
+     *                                      { groundState, waterSurface, heightAt, craters, debris }
      */
-    constructor(effects, { groundState, waterSurface, heightAt }) {
+    constructor(effects, { groundState, waterSurface, heightAt, craters, debris }) {
         this.effects = effects;
         this.groundState = groundState;
         this.waterSurface = waterSurface;
         this.heightAt = heightAt;
+        this.craters = craters;
+        this.debris = debris;
         this.flying = []; // { element, power, start, velocity, gravity, impact, time, t, ball }
         this.position = new THREE.Vector3();
         this.velocity = new THREE.Vector3();
@@ -71,7 +73,8 @@ export class Projectiles {
 
     /**
      * Dopad kúzla: efekt dopadu (od povrchu, nie vždy nahor), špliech vody z kaluže (efekt vody —
-     * kaluž je voda, nech dopadne čokoľvek), zmena zeme, kruhy na hladine.
+     * kaluž je voda, nech dopadne čokoľvek), kráter a úlomky (ak živel kope), zmena stavu zeme,
+     * kruhy na hladine.
      * Vstup: p — letiace kúzlo, fx — efekt jeho živlu. Výstup: žiadny.
      */
     hit(p, fx) {
@@ -81,6 +84,10 @@ export class Projectiles {
         const puddle = this.groundState.waterAt(x, z);
         if (puddle > 0) {
             this.effects.water.puddleSplash(p.impact, this.normal, puddle);
+        }
+        const soil = this.craters.dig(p.element, x, z, p.power);
+        if (soil !== null) {
+            this.debris.burst(p.impact, this.normal, soil, p.power);
         }
         this.groundState.hit(p.element, x, z, p.power);
         this.waterSurface.ripple(x, z, Math.max(p.power, MIN_RIPPLE));
