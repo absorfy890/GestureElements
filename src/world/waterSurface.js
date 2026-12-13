@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { EFFECT_OUTPUT_GLSL } from './sceneSetup.js';
 import { WaterWaves } from './waterWaves.js';
+import { cellNeighbors } from './grid.js';
 import { waterShadeGLSL } from '../fx/waterShading.js';
 
 const ABOVE_GROUND = 0.01;    // hladina kúsok nad zemou → nebliká so zemou (z-fighting)
@@ -111,6 +112,7 @@ export class WaterSurface {
         this.depths = new THREE.BufferAttribute(new Float32Array(n), 1);
         this.flows = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
         this.slopes = new THREE.BufferAttribute(new Float32Array(n * 2), 2);
+        this.neighbors = [0, 0, 0, 0]; // pracovné pole pre cellNeighbors
         for (const a of [this.positions, this.depths, this.flows, this.slopes]) {
             a.setUsage(THREE.DynamicDrawUsage);
         }
@@ -150,50 +152,17 @@ export class WaterSurface {
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     update(dt) {
-        const { width, height, water, elevation, flowX, flowZ, cellSize } = this.state;
+        const { width, height, water } = this.state;
         this.waves.step(dt, water);
-        const wave = this.waves.wave;
-        const xyz = this.positions.array;
-        const depth = this.depths.array;
-        const flow = this.flows.array;
-        const slope = this.slopes.array;
         for (let row = 0; row < height; row++) {
             for (let col = 0; col < width; col++) {
                 const i = row * width + col;
-                depth[i] = water[i];
-                // Prúd vyhladený so susedmi: voda tečie len v 4 smeroch, bez vyhladenia by sa smer
-                // medzi bunkami lámal a pásiky by robili cik-cak.
-                let fx = flowX[i] * 2;
-                let fz = flowZ[i] * 2;
-                let weight = 2;
-                if (col > 0) { fx += flowX[i - 1]; fz += flowZ[i - 1]; weight++; }
-                if (col < width - 1) { fx += flowX[i + 1]; fz += flowZ[i + 1]; weight++; }
-                if (row > 0) { fx += flowX[i - width]; fz += flowZ[i - width]; weight++; }
-                if (row < height - 1) { fx += flowX[i + width]; fz += flowZ[i + width]; weight++; }
-                flow[i * 2] = fx / weight;
-                flow[i * 2 + 1] = fz / weight;
+                this.depths.array[i] = water[i];
+                this.writeFlow(i);
                 if (water[i] > 0) {
-                    xyz[i * 3 + 1] = elevation[i] + water[i] + wave[i] + ABOVE_GROUND;
-                    // Sklon vlny z rozdielu susedov (na okraji mriežky jednostranne = 0).
-                    const l = col > 0 ? wave[i - 1] : wave[i];
-                    const r = col < width - 1 ? wave[i + 1] : wave[i];
-                    const u = row > 0 ? wave[i - width] : wave[i];
-                    const d = row < height - 1 ? wave[i + width] : wave[i];
-                    slope[i * 2] = (r - l) / (2 * cellSize);
-                    slope[i * 2 + 1] = (d - u) / (2 * cellSize);
+                    this.writeWetVertex(i, col, row);
                 } else {
-                    // Suchý vrchol: pri kaluži na hladinu najvyššieho mokrého suseda (mäkký okraj),
-                    // inak pod zem.
-                    let level = -Infinity;
-                    if (col > 0 && water[i - 1] > 0) level = Math.max(level, elevation[i - 1] + water[i - 1]);
-                    if (col < width - 1 && water[i + 1] > 0) level = Math.max(level, elevation[i + 1] + water[i + 1]);
-                    if (row > 0 && water[i - width] > 0) level = Math.max(level, elevation[i - width] + water[i - width]);
-                    if (row < height - 1 && water[i + width] > 0) level = Math.max(level, elevation[i + width] + water[i + width]);
-                    xyz[i * 3 + 1] = level > -Infinity
-                        ? Math.max(level, elevation[i]) + ABOVE_GROUND
-                        : elevation[i] - BELOW_GROUND;
-                    slope[i * 2] = 0;
-                    slope[i * 2 + 1] = 0;
+                    this.writeDryVertex(i);
                 }
             }
         }
@@ -202,5 +171,62 @@ export class WaterSurface {
         this.flows.needsUpdate = true;
         this.slopes.needsUpdate = true;
         this.material.uniforms.uTime.value += dt;
+    }
+
+    /**
+     * Prúd vo vrchole vyhladený so susedmi (bunka 2×, každý sused 1×): voda tečie len v 4 smeroch,
+     * bez vyhladenia by sa smer medzi bunkami lámal a pásiky prúdu by robili cik-cak.
+     * Vstup: i — index bunky/vrcholu. Výstup: žiadny (zapíše atribút aFlow).
+     */
+    writeFlow(i) {
+        const { width, height, flowX, flowZ } = this.state;
+        const count = cellNeighbors(i, width, height, this.neighbors);
+        let fx = flowX[i] * 2;
+        let fz = flowZ[i] * 2;
+        for (let n = 0; n < count; n++) {
+            fx += flowX[this.neighbors[n]];
+            fz += flowZ[this.neighbors[n]];
+        }
+        this.flows.array[i * 2] = fx / (count + 2);
+        this.flows.array[i * 2 + 1] = fz / (count + 2);
+    }
+
+    /**
+     * Mokrý vrchol: výška = zem + voda + vlna; sklon vlny z rozdielu susedov (na okraji mriežky
+     * jednostranne = 0).
+     * Vstup: i — index, col, row — stĺpec a riadok vrcholu. Výstup: žiadny (poloha, aSlope).
+     */
+    writeWetVertex(i, col, row) {
+        const { width, height, water, elevation, cellSize } = this.state;
+        const wave = this.waves.wave;
+        this.positions.array[i * 3 + 1] = elevation[i] + water[i] + wave[i] + ABOVE_GROUND;
+        const left = col > 0 ? wave[i - 1] : wave[i];
+        const right = col < width - 1 ? wave[i + 1] : wave[i];
+        const up = row > 0 ? wave[i - width] : wave[i];
+        const down = row < height - 1 ? wave[i + width] : wave[i];
+        this.slopes.array[i * 2] = (right - left) / (2 * cellSize);
+        this.slopes.array[i * 2 + 1] = (down - up) / (2 * cellSize);
+    }
+
+    /**
+     * Suchý vrchol: pri kaluži na hladinu najvyššieho mokrého suseda (mäkký okraj, hĺbka 0 → shader
+     * ho zprehľadní), inak pod zem (nevidno ho).
+     * Vstup: i — index vrcholu. Výstup: žiadny (poloha, aSlope = 0).
+     */
+    writeDryVertex(i) {
+        const { width, height, water, elevation } = this.state;
+        const count = cellNeighbors(i, width, height, this.neighbors);
+        let level = -Infinity;
+        for (let n = 0; n < count; n++) {
+            const j = this.neighbors[n];
+            if (water[j] > 0) {
+                level = Math.max(level, elevation[j] + water[j]);
+            }
+        }
+        this.positions.array[i * 3 + 1] = level > -Infinity
+            ? Math.max(level, elevation[i]) + ABOVE_GROUND
+            : elevation[i] - BELOW_GROUND;
+        this.slopes.array[i * 2] = 0;
+        this.slopes.array[i * 2 + 1] = 0;
     }
 }

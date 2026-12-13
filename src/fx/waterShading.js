@@ -27,8 +27,10 @@ export const waterShadeGLSL = /* glsl */ `
         vec3 color = mix(SHALLOW, BODY, body);
         float cosV = max(dot(n, v), 0.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
-        float spec = pow(max(dot(n, normalize(sunDir + v)), 0.0), 200.0) * 1.5;
-        color = mix(color, skyColor, fresnel) + spec;
+        // Odlesk slnka; farba orezaná na 1 — inak by v lineárnom HDR obraze odlesk svietil ako
+        // reflektor a bloom by ho ešte rozžiaril.
+        float spec = pow(max(dot(n, normalize(sunDir + v)), 0.0), 200.0) * 0.6;
+        color = min(mix(color, skyColor, fresnel) + spec, vec3(1.0));
         float alpha = clamp(max(body * 0.65, fresnel) + spec, 0.0, 1.0);
         return vec4(color, alpha);
     }

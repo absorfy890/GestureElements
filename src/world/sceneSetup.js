@@ -27,10 +27,9 @@ export const EFFECT_OUTPUT_GLSL = /* glsl */ `
         gl_FragColor = sRGBTransferEOTF(gl_FragColor);
         #include <fog_fragment>
 `;
-// To isté pre aditívne efekty (oheň): hmla jas uberá, nemieša k nemu farbu hmly.
+// Koniec shadera aditívnych efektov (oheň, farby priamo lineárne): hmla jas uberá, nemieša
+// k nemu farbu hmly.
 export const ADDITIVE_OUTPUT_GLSL = /* glsl */ `
-        gl_FragColor.rgb = max(gl_FragColor.rgb, 0.0); // pow záporného čísla = NaN → bloom by ho rozmazal
-        gl_FragColor = sRGBTransferEOTF(gl_FragColor);
         #ifdef USE_FOG
             gl_FragColor *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
         #endif

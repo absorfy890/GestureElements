@@ -22,6 +22,8 @@ import { trajectoryAt, velocityAt } from './aim.js';
 import { normalAt } from '../world/terrain.js';
 
 const MIN_RIPPLE = 0.5; // aj slabé kúzlo urobí na kaluži viditeľné kruhy
+const DEBRIS_MAX_PUDDLE = 0.04; // hlbšia kaluž: zem pod vodou nevyletí, len voda vystrekne
+const CRATER_MAX_PUDDLE = 0.15; // hlboká voda náraz utlmí: kráter plytší, od tejto hĺbky žiadny
 
 export class Projectiles {
     /**
@@ -85,9 +87,10 @@ export class Projectiles {
         if (puddle > 0) {
             this.effects.water.puddleSplash(p.impact, this.normal, puddle);
         }
-        const soil = this.craters.dig(p.element, x, z, p.power);
+        const damping = Math.max(0, 1 - puddle / CRATER_MAX_PUDDLE);
+        const soil = damping > 0 ? this.craters.dig(p.element, x, z, p.power * damping) : null;
         this.groundState.hit(p.element, x, z, p.power);
-        if (soil !== null) {
+        if (soil !== null && puddle < DEBRIS_MAX_PUDDLE) {
             // Úlomky nesú teplo zeme po dopade a zotrvačnosť gule (rýchlosť v čase dopadu).
             const heat = this.groundState.valueAt('heat', x, z);
             velocityAt(p.velocity, p.gravity, p.time, this.velocity);

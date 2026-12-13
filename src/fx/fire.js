@@ -4,14 +4,16 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
  * Verzia:   0.2 (V1)
- * Popis:    Oheň z častíc (ParticleSystem) s vlastným shaderom: mäkké svietiace body, farba podľa
- *           veku (biela → žltá → oranžová → červená → zhasne), aditívne miešanie.
+ * Popis:    Oheň z častíc (ParticleSystem) s vlastným shaderom: každá častica je jazyk plameňa
+ *           (široký spodok, ostrá kývajúca sa špička), svietiace jadro (bloom), aditívne miešanie;
+ *           nad horiacou zemou riedky tmavý dym (fx/puffs.js).
  *           Efekt živlu (rozhranie v cast/projectiles.js): oheň v ruke počas zberu a mierenia,
  *           ohnivá guľa za letu, záblesk pri dopade; navyše plamene na horiacej zemi.
  */
 import * as THREE from 'three';
 import { ADDITIVE_OUTPUT_GLSL } from '../world/sceneSetup.js';
 import { ParticleSystem } from './particles.js';
+import { createPuffMaterial } from './puffs.js';
 import { rand, upToNormal } from './fxMath.js';
 
 const CAPACITY = 3000;  // najviac častíc ohňa naraz (neskôr podľa výkonového presetu)
@@ -35,9 +37,14 @@ const FLASH_MS = 400;                       // ako dlho svetlo zhasína
 
 // Plamene na horiacej zemi: počet častíc za sekundu podľa počtu horiacich buniek, so stropom
 // (veľký požiar nesmie zhodiť FPS — strop neskôr podľa výkonového presetu).
-const GROUND_RATE_PER_CELL = 4;   // častíc/s na horiacu bunku
-const GROUND_RATE_MAX = 600;      // častíc/s spolu
-const GROUND_SIZE = { min: 0.3, max: 0.6 };
+const GROUND_RATE_PER_CELL = 5;   // častíc/s na horiacu bunku
+const GROUND_RATE_MAX = 700;      // častíc/s spolu
+const GROUND_SIZE = { min: 0.4, max: 0.8 };
+// Dym nad horiacou zemou: riedky, pomaly stúpa.
+const SMOKE_CAPACITY = 600;
+const SMOKE_RATE_PER_CELL = 0.8;
+const SMOKE_RATE_MAX = 90;
+const SMOKE_SIZE = { min: 0.6, max: 1.1 };
 const GROUND_JITTER = 0.15;       // rozptyl v rámci bunky (bunka ≈ 0,31 jednotky)
 
 const vertexShader = /* glsl */ `
@@ -45,38 +52,48 @@ const vertexShader = /* glsl */ `
     attribute float aLife;   // 0 = práve vznikla, 1 = mŕtva
     uniform float uPixelScale;
     varying float vLife;
+    varying float vSeed;     // 0..1, iné pre každú časticu → každý jazyk sa kýve inak
     #include <fog_pars_vertex>
 
     void main() {
         vLife = aLife;
+        vSeed = fract(sin(float(gl_VertexID) * 78.233) * 43758.5453);
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
-        // Plameň počas života trochu narastie; mŕtva častica má veľkosť 0 (nekreslí sa).
-        float grow = mix(0.7, 1.4, aLife);
+        // Jazyk zaberá v štvorci bodu len stred → bod je väčší ako guľatá častica; počas života rastie.
+        float grow = mix(1.0, 1.7, aLife);
         gl_PointSize = aLife >= 1.0 ? 0.0 : aSize * grow * uPixelScale / -mvPosition.z;
     }
 `;
 
+// Jazyk plameňa v štvorci bodu: h = výška 0 (spodok) .. 1 (špička), šírka w(h) = sin(π·h^0,55)
+// → okrúhly spodok, najširší v dolnej štvrtine, ostrá špička. Stred sa kýve (sínus v čase, čím
+// vyššie, tým viac). Farby sú lineárne (aditívny efekt sa nekonvertuje): biele jadro jasnejšie
+// ako 1 → zachytí ho bloom; okraj oranžový, špička a staré častice červené.
 const fragmentShader = /* glsl */ `
+    uniform float uTime;
     varying float vLife;
+    varying float vSeed;
     #include <fog_pars_fragment>
 
     void main() {
-        // gl_PointCoord: poloha v rámci štvorca bodu 0..1 → vzdialenosť od stredu 0..1.
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        float disc = 1.0 - smoothstep(0.0, 1.0, d); // mäkký kruh: stred 1, okraj 0
-        disc *= disc;                                // ešte mäkší okraj (menej „guľôčok“)
+        float h = 1.0 - gl_PointCoord.y;
+        float x = gl_PointCoord.x - 0.5;
+        x -= sin(h * 4.0 + uTime * 9.0 + vSeed * 6.2832) * 0.07 * h; // kývanie
+        float width = 0.26 * sin(3.1416 * pow(clamp(h, 0.0, 1.0), 0.55));
+        float d = abs(x) / max(width, 0.001);                          // 0 stred, 1 okraj
+        float shape = (1.0 - smoothstep(0.6, 1.0, d)) * step(0.0, h);
+        float core = (1.0 - smoothstep(0.0, 0.7, d)) * (1.0 - smoothstep(0.1, 0.6, h));
 
-        // Farba podľa veku: horúce žlté jadro → oranžová → tmavočervená.
-        vec3 color = mix(vec3(1.0, 0.8, 0.4), vec3(1.0, 0.45, 0.1), smoothstep(0.0, 0.35, vLife));
-        color = mix(color, vec3(0.6, 0.1, 0.03), smoothstep(0.35, 0.85, vLife));
-        // Rýchly nábeh (nevyskočí naraz) a postupné zhasnutie; 0,55 = jas jednej častice
-        // (aditívne miešanie sčíta mnoho častíc — pri plnom jase by stred bol biely).
-        float alpha = 0.55 * disc * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
+        vec3 edge = mix(vec3(1.0, 0.28, 0.04), vec3(0.45, 0.04, 0.005), smoothstep(0.45, 1.0, h));
+        vec3 color = mix(edge, vec3(1.0, 0.6, 0.2), core);
+        color = mix(color, vec3(0.45, 0.04, 0.005), smoothstep(0.4, 1.0, vLife)); // dohorieva
+        float glow = 1.0 + 0.8 * core * (1.0 - vLife);                  // jadro nad 1 → bloom
+        float alpha = 0.28 * shape * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
 
-        // Aditívne miešanie: výsledok sa pripočíta k obrazu → viac častíc = jasnejšie.
-        gl_FragColor = vec4(color * alpha, alpha);
+        // Aditívne miešanie: výsledok sa pripočíta k obrazu → viac jazykov = jasnejšie.
+        gl_FragColor = vec4(color * glow * alpha, alpha);
         ${ADDITIVE_OUTPUT_GLSL}
     }
 `;
@@ -87,7 +104,7 @@ const fragmentShader = /* glsl */ `
  */
 function createFireMaterial() {
     return new THREE.ShaderMaterial({
-        uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 } },
+        uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 }, uTime: { value: 0 } },
         vertexShader,
         fragmentShader,
         transparent: true,
@@ -106,8 +123,11 @@ export class FireFx {
         this.element = 'fire';
         this.groundState = groundState;
         this.particles = new ParticleSystem(scene, createFireMaterial(), CAPACITY, { buoyancy: 1.5, drag: 2 });
+        this.smoke = new ParticleSystem(scene, createPuffMaterial(0x3a3633, 0.42, 3.5), SMOKE_CAPACITY,
+            { buoyancy: 0.4, drag: 0.4 });
         this.handDebt = 0; // „dlh“ častíc z minulých snímok (rate · dt nie je celé číslo)
         this.groundDebt = 0;
+        this.smokeDebt = 0;
 
         // Jedno svetlo záblesku na celý efekt (nové svetlo = nový shader, drahé) — pri dopade sa presunie.
         this.flash = new THREE.PointLight(0xff7a2a, 0, 14, 2);
@@ -191,9 +211,11 @@ export class FireFx {
         const count = state.burningCount;
         if (count === 0) {
             this.groundDebt = 0;
+            this.smokeDebt = 0;
             return;
         }
         this.groundDebt += Math.min(GROUND_RATE_MAX, count * GROUND_RATE_PER_CELL) * dt;
+        this.smokeDebt += Math.min(SMOKE_RATE_MAX, count * SMOKE_RATE_PER_CELL) * dt;
         const p = new THREE.Vector3();
         while (this.groundDebt >= 1) {
             this.groundDebt -= 1;
@@ -201,6 +223,13 @@ export class FireFx {
             p.y += 0.05;
             const v = { x: rand(-0.15, 0.15), y: rand(0.6, 1.4), z: rand(-0.15, 0.15) };
             this.particles.emit(p, v, rand(0.5, 1.0), rand(GROUND_SIZE.min, GROUND_SIZE.max));
+        }
+        while (this.smokeDebt >= 1) {
+            this.smokeDebt -= 1;
+            state.pointInCell(state.burning[Math.floor(Math.random() * count)], GROUND_JITTER, p);
+            p.y += 0.8; // nad plameňmi
+            const v = { x: rand(-0.2, 0.2), y: rand(0.5, 1.0), z: rand(-0.2, 0.2) };
+            this.smoke.emit(p, v, rand(3.0, 4.5), rand(SMOKE_SIZE.min, SMOKE_SIZE.max));
         }
     }
 
@@ -210,7 +239,9 @@ export class FireFx {
      */
     update(dt, camera, viewportHeight) {
         this.emitGroundFlames(dt);
+        this.particles.points.material.uniforms.uTime.value += dt;
         this.particles.update(dt, camera, viewportHeight);
+        this.smoke.update(dt, camera, viewportHeight);
         // Záblesk zhasína kvadraticky (rýchly začiatok, mäkký koniec).
         this.flashLeft = Math.max(0, this.flashLeft - dt);
         const k = this.flashLeft / (FLASH_MS / 1000);

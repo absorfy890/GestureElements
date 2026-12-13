@@ -401,3 +401,11 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   → `OutputPass`. Scéna sa kreslí do lineárneho HDR bufferu → farby efektov písané ako sRGB treba
   previesť `sRGBTransferEOTF` (inak vyblednú); záporné zložky najprv orezať (pow → NaN a bloom NaN
   rozmazal po celej obrazovke — modrý obraz). Cena: ~0,9 ms/snímku (bez bloomu 0,6, bez composera 0,4).
+- **Oprava vzhľadu po bloome (13.12.):** odlesk slnka na vode 1,5 → 0,6 a farba vody orezaná na 1
+  (v HDR svietil ako reflektor). Kaluž tlmí náraz: hlbšia ako 0,04 → bez úlomkov, kráter plytší
+  úmerne hĺbke, od 0,15 žiadny (`DEBRIS_MAX_PUDDLE`, `CRATER_MAX_PUDDLE` v cast/projectiles.js).
+  `WaterSurface.update` rozdelený na `writeFlow`, `writeWetVertex`, `writeDryVertex` (výsledok
+  overený ako totožný). Oheň: častica = jazyk plameňa v štvorci bodu (šírka sin(π·h^0,55),
+  kývanie sínusom v čase podľa náhodného seedu z `gl_VertexID`), jadro jasnejšie ako 1 → bloom;
+  farby ohňa písané priamo lineárne (aditívny efekt bez prevodu sRGB). Dym nad horiacou zemou
+  a para zdieľajú materiál chumáčov `fx/puffs.js` (farba, nepriehľadnosť, rast ako parametre).
