@@ -45,8 +45,8 @@ export class Craters {
         }
         const { state, heightmap, hardness } = this;
         const { col, row } = state.toGrid(x, z);
-        const center = Math.round(row) * state.width + Math.round(col);
-        const soil = hardness[center] ?? 1;
+        const center = state.cellAt(x, z);
+        const soil = center < 0 ? 1 : hardness[center];
         const depth = depthMax * power * (1 - HARD_SHALLOW * soil);
         const outer = RADIUS * (1 + RIM_WIDTH);
         const cell = state.cellSize;

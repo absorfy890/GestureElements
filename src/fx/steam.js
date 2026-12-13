@@ -54,11 +54,9 @@ export class SteamFx {
     /**
      * @param {THREE.Scene} scene        scéna
      * @param {GroundState} groundState  stav zeme (veličina steam)
-     * @param {Function}    heightAt     (x, z) → výška zeme
      */
-    constructor(scene, groundState, heightAt) {
+    constructor(scene, groundState) {
         this.state = groundState;
-        this.heightAt = heightAt;
         const material = new THREE.ShaderMaterial({
             uniforms: { uPixelScale: { value: 1 } },
             vertexShader,
@@ -89,14 +87,12 @@ export class SteamFx {
             this.debt = 0;
         } else {
             this.debt += Math.min(RATE_MAX, total * RATE_PER_STEAM) * dt;
-            const cell = { x: 0, z: 0 };
             const p = new THREE.Vector3();
             while (this.debt >= 1) {
                 this.debt -= 1;
-                this.state.cellCenter(this.cells[Math.floor(Math.random() * count)], cell);
-                p.x = cell.x + rand(-JITTER, JITTER);
-                p.z = cell.z + rand(-JITTER, JITTER);
-                p.y = (this.heightAt(p.x, p.z) ?? 0) + 0.1;
+                const i = this.cells[Math.floor(Math.random() * count)];
+                this.state.pointInCell(i, JITTER, p);
+                p.y += this.state.water[i] + 0.1; // nad hladinou
                 const v = { x: rand(-0.3, 0.3), y: rand(0.8, 1.6), z: rand(-0.3, 0.3) };
                 this.particles.emit(p, v, rand(1.4, 3.4), rand(SIZE.min, SIZE.max));
             }

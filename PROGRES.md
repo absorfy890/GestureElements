@@ -68,8 +68,12 @@ najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý ve
   voda v bunke (stekanie s mokrou vrstvou, rozšplechnutie dopadom, vsakovanie podľa pôdy);
   hladina (pohltenie svetla, Fresnel, viditeľný prúd, vlny = vlnová rovnica s odrazom od okraja).
   Zostáva: refaktoring dňa, dokumentácia vody.
-- **Deň 2 (pi 11.):** šírenie ohňa, mokré nehorí, voda hasí, oheň suší vodu → para; krátery podľa
-  materiálu (piesok hlbšie, skala plytko + úlomky); dokumentácia.
+- **Deň 2 (pi 11. – ne 13.) ✅ hotovo:** šírenie ohňa (perkolácia), mokré horí ťažšie, voda hasí
+  a teplo ju vyparuje na paru; krátery podľa tvrdosti zeme, úlomky (zmes pôd, zotrvačnosť, žiar),
+  para; refaktoring (pravidlá GroundState ako metódy, `cellNeighbors`, `cellAt`, `pointInCell`).
+- **Preplánovanie 13.12.:** dnes (ne 13.) vzhľad (obloha, hmla, bloom) → GUI → druhá ruka = sila
+  + mierenie podľa smeru ruky (kam ukazuje zápästie/dlaň, nie kde je ruka v obraze — návrh na
+  prediskutovanie); zajtra (po 14.) stromy, ak bude čas; 15.–16. dokumentácia, zip, test u kamaráta.
 - **Deň 3 (so 12.):** stromy (InstancedMesh na lese; koruna mokne; horia → rozpadnú sa na popol
   = dissolve shader + častice; ohnivá guľa strom zvalí, na svahu sa kotúľa — bez fyz. knižnice);
   vzhľad (obloha, hmla, bloom); dokumentácia.

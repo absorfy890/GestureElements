@@ -4,7 +4,7 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    11.12.2026
  * Verzia:   0.1 (V1)
- * Popis:    Spoločné výpočty nad mriežkou buniek (GroundState, WaterWaves). Nezávisí od Three.js.
+ * Popis:    Spoločné výpočty nad mriežkou buniek (GroundState, WaterWaves, Craters). Nezávisí od Three.js.
  */
 
 /**
@@ -21,4 +21,20 @@ export function cellSquare(col, row, radius, width, height) {
         r0: Math.max(0, Math.ceil(row - radius)),
         r1: Math.min(height - 1, Math.floor(row + radius)),
     };
+}
+
+/**
+ * Susedia bunky (vľavo, vpravo, hore, dole); za okrajom mriežky sused nie je.
+ * Vstup: i — index bunky, width, height — rozmery mriežky, out — pole na indexy susedov (dĺžka 4).
+ * Výstup: počet susedov (2..4); out[0 .. počet − 1] = ich indexy.
+ */
+export function cellNeighbors(i, width, height, out) {
+    const col = i % width;
+    const row = (i - col) / width;
+    let count = 0;
+    if (col > 0) out[count++] = i - 1;
+    if (col < width - 1) out[count++] = i + 1;
+    if (row > 0) out[count++] = i - width;
+    if (row < height - 1) out[count++] = i + width;
+    return count;
 }

@@ -10,7 +10,7 @@
  *           hasí a teplo ju vyparuje na paru, stekanie a vsakovanie vody, vysychanie.
  *           Nový živel = nová veličina. Nezávisí od Three.js.
  */
-import { cellSquare } from './grid.js';
+import { cellSquare, cellNeighbors } from './grid.js';
 
 // Dopad podľa živlu: ktorú veličinu mení, polomer (jednotky scény) a koľko pridá v strede.
 // Voda pridá vodu na povrch (hĺbka v jednotkách scény), nie priamo vlhkosť pôdy.
@@ -161,13 +161,35 @@ export class GroundState {
      * Výstup: hodnota bunky, mimo terénu 0.
      */
     valueAt(field, x, z) {
+        const i = this.cellAt(x, z);
+        return i < 0 ? 0 : this[field][i];
+    }
+
+    /**
+     * Index bunky najbližšej k bodu.
+     * Vstup: x, z — bod sveta. Výstup: index bunky, mimo terénu −1.
+     */
+    cellAt(x, z) {
         const { col, row } = this.toGrid(x, z);
         const c = Math.round(col);
         const r = Math.round(row);
         if (c < 0 || r < 0 || c >= this.width || r >= this.height) {
-            return 0;
+            return -1;
         }
-        return this[field][r * this.width + c];
+        return r * this.width + c;
+    }
+
+    /**
+     * Náhodný bod nad bunkou (pre častice z buniek: plamene, para).
+     * Vstup: i — index bunky, jitter — rozptyl okolo stredu (jednotky scény), out — {x, y, z}.
+     * Výstup: out; y = výška zeme v bunke.
+     */
+    pointInCell(i, jitter, out) {
+        this.cellCenter(i, out);
+        out.x += (Math.random() * 2 - 1) * jitter;
+        out.z += (Math.random() * 2 - 1) * jitter;
+        out.y = this.elevation[i];
+        return out;
     }
 
     /**
@@ -238,45 +260,39 @@ export class GroundState {
         const outflow = Math.min(1, OUTFLOW_MAX * dt); // podiel vody nad vrstvou, ktorý smie bunka poslať
         const smooth = 1 - Math.exp(-FLOW_SMOOTH * dt);
         const neighbors = [0, 0, 0, 0];
-        const dirX = [0, 0, 0, 0]; // smer k susedovi (−1, 0, +1)
-        const dirZ = [0, 0, 0, 0];
         const drops = [0, 0, 0, 0];
         flowDelta.fill(0);
         stepFlowX.fill(0);
         stepFlowZ.fill(0);
-        for (let row = 0; row < height; row++) {
-            for (let col = 0; col < width; col++) {
-                const i = row * width + col;
-                const movable = water[i] - WET_FILM;
-                if (movable <= 0) {
-                    continue;
-                }
-                const level = elevation[i] + water[i];
-                let count = 0;
-                let total = 0;
-                // Susedia v mriežke (mimo okraja nie sú → stena) a smer k nim.
-                if (col > 0) { neighbors[count] = i - 1; dirX[count] = -1; dirZ[count++] = 0; }
-                if (col < width - 1) { neighbors[count] = i + 1; dirX[count] = 1; dirZ[count++] = 0; }
-                if (row > 0) { neighbors[count] = i - width; dirX[count] = 0; dirZ[count++] = -1; }
-                if (row < height - 1) { neighbors[count] = i + width; dirX[count] = 0; dirZ[count++] = 1; }
+        for (let i = 0; i < water.length; i++) {
+            const movable = water[i] - WET_FILM;
+            if (movable <= 0) {
+                continue;
+            }
+            const level = elevation[i] + water[i];
+            const count = cellNeighbors(i, width, height, neighbors); // za okrajom sused nie je → stena
+            let total = 0;
+            for (let n = 0; n < count; n++) {
+                const j = neighbors[n];
+                drops[n] = Math.max(0, level - elevation[j] - water[j]);
+                total += drops[n];
+            }
+            if (total > 0) {
+                // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac podiel vody nad vrstvou.
+                const scale = Math.min(k, (movable * outflow) / total);
                 for (let n = 0; n < count; n++) {
                     const j = neighbors[n];
-                    drops[n] = Math.max(0, level - elevation[j] - water[j]);
-                    total += drops[n];
-                }
-                if (total > 0) {
-                    // Poslať k · rozdiel každému nižšiemu susedovi, spolu najviac podiel vody nad vrstvou.
-                    const scale = Math.min(k, (movable * outflow) / total);
-                    for (let n = 0; n < count; n++) {
-                        const flow = drops[n] * scale;
-                        flowDelta[neighbors[n]] += flow;
-                        flowDelta[i] -= flow;
-                        // smer pohybu sa pripočíta odosielateľovi aj príjemcovi
-                        stepFlowX[i] += dirX[n] * flow;
-                        stepFlowZ[i] += dirZ[n] * flow;
-                        stepFlowX[neighbors[n]] += dirX[n] * flow;
-                        stepFlowZ[neighbors[n]] += dirZ[n] * flow;
-                    }
+                    const flow = drops[n] * scale;
+                    flowDelta[j] += flow;
+                    flowDelta[i] -= flow;
+                    // Smer pohybu (sused vľavo/vpravo = ∓x, hore/dole = ∓z) sa pripočíta
+                    // odosielateľovi aj príjemcovi.
+                    const dx = j === i + 1 ? 1 : j === i - 1 ? -1 : 0;
+                    const dz = j === i + width ? 1 : j === i - width ? -1 : 0;
+                    stepFlowX[i] += dx * flow;
+                    stepFlowZ[i] += dz * flow;
+                    stepFlowX[j] += dx * flow;
+                    stepFlowZ[j] += dz * flow;
                 }
             }
         }
@@ -298,43 +314,72 @@ export class GroundState {
      * Vstup: dt — čas od minulého kroku v sekundách. Výstup: žiadny.
      */
     update(dt) {
-        const cool = COOL_RATE * dt;
-        const burn = dt / BURN_TIME;
-        const absorb = ABSORB_RATE * dt;
-        const evaporate = EVAPORATE_RATE * dt;
-        const steamFade = STEAM_FADE * dt;
         this.flowWater(dt);
-        const { heat, moisture, fuel, burnt, burning, water, absorbency, steam } = this;
+        const { heat, steam, burning } = this;
+        const cool = COOL_RATE * dt;
+        const steamFade = STEAM_FADE * dt;
         let count = 0;
         for (let i = 0; i < heat.length; i++) {
             heat[i] = Math.max(0, heat[i] - cool);
             steam[i] = Math.max(0, steam[i] - steamFade);
-            if (water[i] > 0 && heat[i] > 0) {
-                const taken = Math.min(heat[i], water[i] * QUENCH_RATE * dt); // voda berie teplo
-                heat[i] -= taken;
-                water[i] = Math.max(0, water[i] - taken * BOIL_PER_HEAT);     // … a mení sa na paru
-                steam[i] = Math.min(1, steam[i] + taken * STEAM_PER_HEAT);
-            }
-            if (heat[i] > SCORCH_FROM) {
-                burnt[i] = Math.max(burnt[i], SCORCH_MAX * smoothstep(heat[i], SCORCH_FROM, IGNITE_HEAT));
-            }
-            const ignite = IGNITE_HEAT + moisture[i] * WET_IGNITE;
-            if (fuel[i] > 0 && heat[i] >= ignite && water[i] < QUENCH_DEPTH) {
-                const used = Math.min(fuel[i], burn); // palivo → spálenina
-                fuel[i] -= used;
-                burnt[i] = Math.min(1, burnt[i] + used);
-                heat[i] = Math.max(heat[i], BURN_HEAT); // oheň udržuje bunku horúcu
+            this.quench(i, dt);
+            if (this.burn(i, dt)) {
                 burning[count++] = i;
             }
-            if (water[i] > 0) {
-                const soaked = Math.min(water[i], absorb * absorbency[i]); // voda → mokrá pôda
-                moisture[i] = Math.min(1, moisture[i] + soaked * ABSORB_TO_MOISTURE);
-                water[i] = Math.max(0, water[i] - soaked - evaporate);
-            }
-            moisture[i] = Math.max(0, moisture[i] - (DRY_RATE + heat[i] * HEAT_DRY) * dt);
+            this.soakAndDry(i, dt);
         }
         this.burningCount = count;
         this.spreadFire(dt);
+    }
+
+    /**
+     * Pravidlo „voda proti ohňu“: stojaca voda berie bunke teplo, odobraté teplo ju vyparí na paru.
+     * Vstup: i — index bunky, dt — krok času (s). Výstup: žiadny.
+     */
+    quench(i, dt) {
+        const { heat, water, steam } = this;
+        if (water[i] > 0 && heat[i] > 0) {
+            const taken = Math.min(heat[i], water[i] * QUENCH_RATE * dt);
+            heat[i] -= taken;
+            water[i] = Math.max(0, water[i] - taken * BOIL_PER_HEAT);
+            steam[i] = Math.min(1, steam[i] + taken * STEAM_PER_HEAT);
+        }
+    }
+
+    /**
+     * Pravidlo horenia: kúdol horúcej bunky; bunka s palivom horí, ak je dosť horúca na svoju
+     * vlhkosť a nestojí v nej voda — palivo sa mení na spáleninu a oheň ju drží horúcu.
+     * Vstup: i — index bunky, dt — krok času (s). Výstup: true, ak bunka horí.
+     */
+    burn(i, dt) {
+        const { heat, moisture, fuel, burnt, water } = this;
+        if (heat[i] > SCORCH_FROM) {
+            burnt[i] = Math.max(burnt[i], SCORCH_MAX * smoothstep(heat[i], SCORCH_FROM, IGNITE_HEAT));
+        }
+        const ignite = IGNITE_HEAT + moisture[i] * WET_IGNITE;
+        if (fuel[i] <= 0 || heat[i] < ignite || water[i] >= QUENCH_DEPTH) {
+            return false;
+        }
+        const used = Math.min(fuel[i], dt / BURN_TIME);
+        fuel[i] -= used;
+        burnt[i] = Math.min(1, burnt[i] + used);
+        heat[i] = Math.max(heat[i], BURN_HEAT);
+        return true;
+    }
+
+    /**
+     * Pravidlo vody v pôde: voda vsakuje podľa nasiakavosti a vyparuje sa, pôda vysychá
+     * (v teple rýchlejšie).
+     * Vstup: i — index bunky, dt — krok času (s). Výstup: žiadny.
+     */
+    soakAndDry(i, dt) {
+        const { heat, moisture, water, absorbency } = this;
+        if (water[i] > 0) {
+            const soaked = Math.min(water[i], ABSORB_RATE * dt * absorbency[i]);
+            moisture[i] = Math.min(1, moisture[i] + soaked * ABSORB_TO_MOISTURE);
+            water[i] = Math.max(0, water[i] - soaked - EVAPORATE_RATE * dt);
+        }
+        moisture[i] = Math.max(0, moisture[i] - (DRY_RATE + heat[i] * HEAT_DRY) * dt);
     }
 
     /**
@@ -347,17 +392,12 @@ export class GroundState {
     spreadFire(dt) {
         const { width, height, heat, moisture, fuel, water, elevation, burning, cellSize } = this;
         const stepShare = dt / BURN_TIME; // aká časť času horenia uplynula za tento krok
+        const neighbors = [0, 0, 0, 0];
         for (let k = 0; k < this.burningCount; k++) {
             const i = burning[k];
-            const col = i % width;
-            const row = (i - col) / width;
-            for (let n = 0; n < 4; n++) {
-                const c = col + (n === 0 ? 1 : n === 1 ? -1 : 0);
-                const r = row + (n === 2 ? 1 : n === 3 ? -1 : 0);
-                if (c < 0 || r < 0 || c >= width || r >= height) {
-                    continue;
-                }
-                const j = r * width + c;
+            const count = cellNeighbors(i, width, height, neighbors);
+            for (let n = 0; n < count; n++) {
+                const j = neighbors[n];
                 if (fuel[j] <= 0 || heat[j] >= BURN_HEAT || water[j] >= QUENCH_DEPTH) {
                     continue;
                 }

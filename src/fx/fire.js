@@ -95,12 +95,10 @@ export class FireFx {
     /**
      * @param {THREE.Scene} scene        scéna, do ktorej sa oheň pridá
      * @param {GroundState} groundState  stav zeme (horiace bunky → plamene na zemi)
-     * @param {Function}    heightAt     výška terénu (x, z) → y
      */
-    constructor(scene, groundState, heightAt) {
+    constructor(scene, groundState) {
         this.element = 'fire';
         this.groundState = groundState;
-        this.heightAt = heightAt;
         this.particles = new ParticleSystem(scene, createFireMaterial(), CAPACITY, { buoyancy: 1.5, drag: 2 });
         this.handDebt = 0; // „dlh“ častíc z minulých snímok (rate · dt nie je celé číslo)
         this.groundDebt = 0;
@@ -183,21 +181,18 @@ export class FireFx {
      * Vstup: dt — krok času (s). Výstup: žiadny.
      */
     emitGroundFlames(dt) {
-        const { groundState: state, heightAt } = this;
+        const state = this.groundState;
         const count = state.burningCount;
         if (count === 0) {
             this.groundDebt = 0;
             return;
         }
         this.groundDebt += Math.min(GROUND_RATE_MAX, count * GROUND_RATE_PER_CELL) * dt;
-        const cell = { x: 0, z: 0 };
         const p = new THREE.Vector3();
         while (this.groundDebt >= 1) {
             this.groundDebt -= 1;
-            state.cellCenter(state.burning[Math.floor(Math.random() * count)], cell);
-            p.x = cell.x + rand(-GROUND_JITTER, GROUND_JITTER);
-            p.z = cell.z + rand(-GROUND_JITTER, GROUND_JITTER);
-            p.y = (heightAt(p.x, p.z) ?? 0) + 0.05;
+            state.pointInCell(state.burning[Math.floor(Math.random() * count)], GROUND_JITTER, p);
+            p.y += 0.05;
             const v = { x: rand(-0.15, 0.15), y: rand(0.6, 1.4), z: rand(-0.15, 0.15) };
             this.particles.emit(p, v, rand(0.5, 1.0), rand(GROUND_SIZE.min, GROUND_SIZE.max));
         }

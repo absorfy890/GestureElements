@@ -58,11 +58,11 @@ export class App {
         this.trajectory = new TrajectoryLine(this.scene); // náhľad dráhy kúzla pri mierení
         // Efekty živlov podľa názvu živlu v zámere (spoločné rozhranie, cast/projectiles.js).
         this.effects = {
-            fire: new FireFx(this.scene, this.groundState, this.heightAt),
+            fire: new FireFx(this.scene, this.groundState),
             water: new WaterFx(this.scene, SUN_POSITION, SKY_COLOR),
         };
         // Reakcie zeme (nie živly): para nad horúcou vodou, krátery a úlomky pri dopade.
-        this.steam = new SteamFx(this.scene, this.groundState, this.heightAt);
+        this.steam = new SteamFx(this.scene, this.groundState);
         this.debris = new DebrisFx(this.scene, this.heightAt);
         const craters = new Craters(this.ground, heightmap, this.groundState, groundHardness(geometry));
         this.projectiles = new Projectiles(this.effects, {
