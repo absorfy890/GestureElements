@@ -429,3 +429,11 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   (`.listen()` → sleduje aj klávesy 1/2), obnoviť terén (nevratné → `window.confirm`).
   Reset: `Craters.reset` (výšky z kópie pri štarte, vrcholy, normály), `GroundState.reset`,
   `WaterSurface.reset` → `WaterWaves.reset`. Overené: po resete výšky aj stav presne ako na začiatku.
+- **Dve ruky — vstup (13.12.):** `numHands: 2` (`MAX_HANDS`). `HandTracker.hands[0..1]` = pevné
+  miesta (`TrackedHand`: stav tracking/holding/lost, body, handedness); detekcia sa priradí k miestu
+  podľa blízkosti zápästia k minulej polohe (obe poradia, lacnejšie vyhrá; voľné miesto = cena 0,25)
+  → ruka si drží miesto aj pri zámene Left/Right v MediaPipe. Left/Right sa prehadzuje (nezrkadlený
+  obraz). `HandInput.slots` = na ruku príznaky, `HandMotion`, `GestureRecognizer` (`enableGestures`);
+  kým jedna ruka castuje (`casterIndex`), ostatné sa nepýtajú → druhý cast nezačne. Náhľad kreslí
+  obe ruky, kúzelník oranžovo. Overené umelými dátami (priradenie pri prehodenom poradí aj
+  označení, holding → lost; blokovanie druhej ruky počas castu).

@@ -11,7 +11,6 @@ import { App } from './app.js';
 import { startCamera } from './input/camera.js';
 import { loadHandLandmarker, HandTracker } from './input/hand.js';
 import { HandPreview } from './ui/handPreview.js';
-import { GestureRecognizer } from './input/gestures.js';
 import { loadHeightmap, HEIGHTMAP_URL } from './world/terrain.js';
 import { AboutDialog } from './ui/about.js';
 import { createSettingsPanel } from './ui/settingsPanel.js';
@@ -71,8 +70,7 @@ if (camera.video && hand.landmarker) {
 // ale gestá až po zatvorení okna, aby ruka nekúzlila, kým používateľ číta.
 await about.closed;
 if (handInput.tracker) {
-    // Rozpoznávač gest pre jednu ruku (V1); pri dvoch rukách by bol na každú ruku jeden.
-    handInput.gestures = new GestureRecognizer('right', camera.video.videoWidth, camera.video.videoHeight);
+    handInput.enableGestures(camera.video.videoWidth, camera.video.videoHeight); // rozpoznávač na každú ruku
 }
 
 // Prístup z konzoly prehliadača pri ladení (len vo vývojovom režime).

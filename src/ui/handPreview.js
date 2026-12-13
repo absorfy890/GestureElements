@@ -91,27 +91,39 @@ export class HandPreview {
     }
 
     /**
-     * Prekreslí body ruky. Pri landmarks = null len vyčistí plátno (ruka nie je v zábere).
-     * Vstup:  landmarks   — 21 bodov { x, y } v rozsahu 0..1 (nezrkadlené, z MediaPipe), alebo null;
+     * Prekreslí body rúk. Ruka bez bodov (landmarks = null) sa nekreslí.
+     * Vstup:  hands       — pole { landmarks, holding, caster }: landmarks = 21 bodov { x, y } v 0..1
+     *                       (nezrkadlené, z MediaPipe) alebo null; holding = body sú staré (bledšie);
+     *                       caster = ruka, ktorá castuje (oranžové kosti);
      *         connections — dvojice indexov { start, end } = „kosti“ ruky (HandLandmarker.HAND_CONNECTIONS).
      * Výstup: žiadny.
      */
-    draw(landmarks, connections) {
+    draw(hands, connections) {
         const { ctx, canvas } = this;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        if (!landmarks) {
-            return;
+        for (const hand of hands) {
+            if (hand.landmarks) {
+                this.drawHand(hand, connections);
+            }
         }
+        ctx.globalAlpha = 1;
+    }
 
+    /**
+     * Nakreslí jednu ruku (kosti a kĺby).
+     * Vstup: { landmarks, holding, caster } — ako pri draw, connections — kosti. Výstup: žiadny.
+     */
+    drawHand({ landmarks, holding, caster }, connections) {
+        const { ctx, canvas } = this;
         // 0..1 → pixely plátna; x zrkadlíme (1 − x), aby body sedeli na zrkadlovom videu.
         const px = (p) => (1 - p.x) * canvas.width;
         const py = (p) => p.y * canvas.height;
 
         // Pri 'holding' sú body staré (zamrznuté) → kresliť ich bledšie.
-        ctx.globalAlpha = this.state === 'holding' ? 0.4 : 1;
+        ctx.globalAlpha = holding ? 0.4 : 1;
 
         // Kosti: čiary medzi kĺbmi.
-        ctx.strokeStyle = 'rgba(0, 255, 160, 0.9)';
+        ctx.strokeStyle = caster ? 'rgba(255, 150, 40, 0.95)' : 'rgba(0, 255, 160, 0.9)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         for (const { start, end } of connections) {

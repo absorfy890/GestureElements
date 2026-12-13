@@ -3,19 +3,39 @@
  * Modul:    input/handInput.js — vstup rukou (kamera → príznaky → gestá → zámer)
  * Autor:    Vladyslav Krykun
  * Dátum:    11.12.2026
- * Verzia:   0.1 (V1)
- * Popis:    Celý reťazec ruky v jednej triede: detekcia (HandTracker), príznaky snímku a história
- *           pohybu, rozpoznávač gest, náhľad kamery s textom na ladenie, upozornenie na málo svetla,
- *           meranie detekcie. Navonok dáva len zámer castu a udalosti (zmena fázy), ako myš.
+ * Verzia:   0.2 (V3)
+ * Popis:    Celý reťazec rúk v jednej triede: detekcia (HandTracker, až dve ruky), pre každú ruku
+ *           príznaky snímku, história pohybu a rozpoznávač gest; náhľad kamery s textom na ladenie,
+ *           upozornenie na málo svetla, meranie detekcie. Navonok dáva len zámer castu a udalosti
+ *           (zmena fázy), ako myš. Castuje vždy len jedna ruka (kúzelník); kým castuje, druhá nový
+ *           cast nezačne (bude modifikátor — sila).
  *           Časti nastaví main.js, keď sú k dispozícii; bez nich (tracker = null) ruka nič nerobí.
  */
 import { snapshotFeatures, HandMotion } from './handFeatures.js';
+import { GestureRecognizer } from './gestures.js';
+import { MAX_HANDS } from './hand.js';
 import { RateMeter } from '../ui/fpsMeter.js';
 import { LightHint } from '../ui/lightHint.js';
 
 const CAST_RESULT_MS = 1000; // ako dlho ukazovať v náhľade výsledok castu (výstrel / zrušené)
 const CAMERA_FRAME_MS = 1000 / 30; // trvanie jedného snímku kamery pri 30 snímkach/s
 export const ELEMENT_ICON = { fire: '🔥', water: '💧' }; // živel v texte náhľadu a panela výkonu
+const STATE_RANK = { tracking: 2, holding: 1, lost: 0 }; // rámik náhľadu podľa „najlepšej“ ruky
+
+/** Údaje jednej ruky (rovnaký index ako HandTracker.hands): príznaky, história, gestá. */
+class HandSlot {
+    constructor() {
+        this.features = null;           // príznaky posledného snímku s rukou (snapshotFeatures); null = bez ruky
+        this.motion = new HandMotion(); // história pohybu tejto ruky
+        this.gestures = null;           // GestureRecognizer tejto ruky (zapne sa po zatvorení About)
+        this.lastState = null;          // stav ruky v minulom snímku (na výpis zmeny)
+    }
+
+    /** Castuje táto ruka (zber alebo mierenie)? */
+    get casting() {
+        return Boolean(this.gestures) && this.gestures.state !== 'idle';
+    }
+}
 
 export class HandInput {
     /** @param {HTMLElement} container  prvok pre upozornenie na málo svetla */
@@ -24,19 +44,40 @@ export class HandInput {
         this.delegate = null;      // 'GPU' | 'CPU' — kde beží model ruky (na zobrazenie)
         this.preview = null;       // HandPreview (náhľad kamery s bodmi); null = bez kamery
         this.previewVisible = true; // náhľad zobraziť (prepínač v GUI)
-        this.gestures = null;      // GestureRecognizer (zapne sa po zatvorení About)
         this.recorder = null;      // FeatureRecorder (len vo vývojovom režime)
-        this.features = null;      // príznaky posledného snímku s rukou (snapshotFeatures); null = bez ruky
-        this.motion = new HandMotion(); // história pohybu ruky (V1: jedna ruka → jedna inštancia)
-        this.lastState = null;     // stav ruky v minulom snímku (na výpis zmeny)
+        this.slots = Array.from({ length: MAX_HANDS }, () => new HandSlot());
         this.castResult = null;    // { phase, element, until } — posledný výstrel / zrušenie na zobrazenie
         this.detectMeter = new RateMeter(); // detekcie za sekundu a ich trvanie
         this.lightHint = new LightHint(container); // „málo svetla“, keď kamera dáva málo snímok
     }
 
-    /** Zámer ruky z rozpoznávača gest (aj mimo castu) alebo null. */
+    /**
+     * Zapne rozpoznávanie gest: každá ruka dostane vlastný rozpoznávač.
+     * Vstup: frameWidth, frameHeight — rozmery obrazu kamery (px). Výstup: žiadny.
+     */
+    enableGestures(frameWidth, frameHeight) {
+        for (const slot of this.slots) {
+            slot.gestures = new GestureRecognizer('right', frameWidth, frameHeight);
+        }
+    }
+
+    /** Index ruky, ktorá práve castuje (kúzelník), alebo −1. */
+    get casterIndex() {
+        return this.slots.findIndex((s) => s.casting);
+    }
+
+    /** Zámer kúzelníka (aj udalosť release / cancel v jej snímku) alebo null. */
     get intent() {
-        return this.gestures?.intent ?? null;
+        return this.slots.find((s) => s.gestures?.intent)?.gestures.intent ?? null;
+    }
+
+    /** Ruka na ladiace výpisy: kúzelník, inak prvá ruka v zábere, inak prvá. Výstup: index. */
+    get mainIndex() {
+        const caster = this.casterIndex;
+        if (caster >= 0) {
+            return caster;
+        }
+        return Math.max(0, this.tracker?.hands.findIndex((h) => h.state !== 'lost') ?? 0);
     }
 
     /**
@@ -57,7 +98,7 @@ export class HandInput {
         const d = this.detectMeter;
         this.lightHint.update(d.avgDuration > CAMERA_FRAME_MS ? 0 : d.perSecond, timestamp);
         this.updateFeatures(timestamp);
-        const event = this.gestures?.update(timestamp, this.tracker.state, this.features, this.motion) ?? null;
+        const event = this.updateGestures(timestamp);
         // Text sa skladá v každom snímku (mení sa aj bez nového snímku kamery: odpočet merania,
         // zobrazenie výsledku castu); HandPreview mení DOM len pri zmene textu.
         if (this.preview) {
@@ -65,33 +106,67 @@ export class HandInput {
         }
         this.preview?.showInfo([this.castLine(timestamp), ...this.featureLines()]);
         if (changed) {
-            this.preview?.setState(this.tracker.state);
-            this.preview?.draw(this.tracker.landmarks, this.tracker.connections);
-            if (this.tracker.state !== this.lastState) {
-                console.log(`Ruka: ${this.tracker.state}`);
-                this.lastState = this.tracker.state;
-            }
+            this.updatePreview();
         }
+        this.tracker.hands.forEach((hand, i) => {
+            if (hand.state !== this.slots[i].lastState) {
+                console.log(`Ruka ${i + 1}: ${hand.state}`);
+                this.slots[i].lastState = hand.state;
+            }
+        });
         return event;
     }
 
     /**
-     * Prepočíta príznaky ruky: pri novom snímku s rukou snímok príznakov + história pohybu;
+     * Prepočíta príznaky každej ruky: pri novom snímku s rukou snímok príznakov + história pohybu;
      * pri strate ruky história preč (po návrate ruky nesmie vzniknúť „skok“ = falošný úder).
      * Pri 'holding' sa nič nemení — nové údaje nie sú.
      * Vstup: timestamp — čas snímku v ms. Výstup: žiadny.
      */
     updateFeatures(timestamp) {
         const t = this.tracker;
-        if (t.state === 'lost') {
-            this.features = null;
-            this.motion.reset();
-        } else if (t.ranDetection && t.state === 'tracking') {
-            const { videoWidth, videoHeight } = t.video;
-            this.features = snapshotFeatures(t.landmarks, videoWidth, videoHeight);
-            this.motion.push(timestamp, this.features.center, this.features.size);
-        }
+        const { videoWidth, videoHeight } = t.video;
+        t.hands.forEach((hand, i) => {
+            const slot = this.slots[i];
+            if (hand.state === 'lost') {
+                slot.features = null;
+                slot.motion.reset();
+            } else if (t.ranDetection && hand.state === 'tracking') {
+                slot.features = snapshotFeatures(hand.landmarks, videoWidth, videoHeight, hand.handedness);
+                slot.motion.push(timestamp, slot.features.center, slot.features.size);
+            }
+        });
         this.recorder?.update(timestamp, t.ranDetection ? this.recorderSample() : null);
+    }
+
+    /**
+     * Krok rozpoznávačov gest. Kým jedna ruka castuje, ostatné sa nepýtajú (nezačnú druhý cast).
+     * Vstup: timestamp — čas v ms. Výstup: udalosť castu (zmena fázy) alebo null.
+     */
+    updateGestures(timestamp) {
+        let event = null;
+        this.tracker.hands.forEach((hand, i) => {
+            const slot = this.slots[i];
+            const caster = this.casterIndex;
+            if (!slot.gestures || (caster >= 0 && caster !== i)) {
+                return;
+            }
+            slot.gestures.hand = hand.handedness ?? slot.gestures.hand;
+            event = slot.gestures.update(timestamp, hand.state, slot.features, slot.motion) ?? event;
+        });
+        return event;
+    }
+
+    /** Prekreslí náhľad: rámik podľa najlepšej ruky, body všetkých rúk (kúzelník zvýraznený). */
+    updatePreview() {
+        const hands = this.tracker.hands;
+        const best = hands.reduce((a, h) => (STATE_RANK[h.state] > STATE_RANK[a] ? h.state : a), 'lost');
+        this.preview?.setState(best);
+        const caster = this.casterIndex;
+        this.preview?.draw(
+            hands.map((h, i) => ({ landmarks: h.landmarks, holding: h.state === 'holding', caster: i === caster })),
+            this.tracker.connections,
+        );
     }
 
     /**
@@ -141,29 +216,31 @@ export class HandInput {
      * Výstup: { state, open, speed, vx, vy, depth, nx, ny, nz }; bez ruky len { state }.
      */
     recorderSample() {
-        const f = this.features;
-        if (this.tracker.state !== 'tracking' || !f) {
-            return { state: this.tracker.state };
+        const i = this.mainIndex;
+        const { features: f, motion } = this.slots[i];
+        const state = this.tracker.hands[i].state;
+        if (state !== 'tracking' || !f) {
+            return { state };
         }
-        const v = this.motion.velocity;
+        const v = motion.velocity;
         return {
             state: 'tracking', open: f.openness, speed: v.speed, vx: v.x, vy: v.y,
-            depth: this.motion.depthRate, nx: f.normal.x, ny: f.normal.y, nz: f.normal.z,
+            depth: motion.depthRate, nx: f.normal.x, ny: f.normal.y, nz: f.normal.z,
         };
     }
 
     /**
-     * Príznaky ruky ako riadky textu na ladenie (zobrazuje HandPreview).
+     * Príznaky hlavnej ruky (mainIndex) ako riadky textu na ladenie (zobrazuje HandPreview).
      * Výstup: pole reťazcov; bez ruky jeden riadok „ruka: —“.
      */
     featureLines() {
         const status = this.recorder?.statusLine;
         const lines = status ? [status] : [];
-        const f = this.features;
+        const { features: f, motion } = this.slots[this.mainIndex];
         if (!f) {
             return [...lines, 'ruka: —'];
         }
-        const v = this.motion.velocity;
+        const v = motion.velocity;
         const n = f.normal;
         const fmt = (x) => (x >= 0 ? '+' : '') + x.toFixed(2); // so znamienkom, rovnaká šírka
         return [
@@ -171,7 +248,7 @@ export class HandInput {
             `open  ${f.openness.toFixed(2)}   dlaň ${f.size.toFixed(0)} px`,
             `norm  x${fmt(n.x)} y${fmt(n.y)} z${fmt(n.z)}`,
             `rýchl x${fmt(v.x)} y${fmt(v.y)} |${v.speed.toFixed(1)}|`,
-            `hĺbka ${fmt(this.motion.depthRate)} /s`,
+            `hĺbka ${fmt(motion.depthRate)} /s`,
         ];
     }
 }
