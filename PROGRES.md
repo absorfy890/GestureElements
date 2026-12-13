@@ -437,3 +437,9 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   kým jedna ruka castuje (`casterIndex`), ostatné sa nepýtajú → druhý cast nezačne. Náhľad kreslí
   obe ruky, kúzelník oranžovo. Overené umelými dátami (priradenie pri prehodenom poradí aj
   označení, holding → lost; blokovanie druhej ruky počas castu).
+- **Sila zo štipky (13.12.):** príznak `pinch` = vzdialenosť špičiek palca a ukazováka / veľkosť
+  dlane (`pinchRatio`). Zber je len prah: `intent.power` pri zbere = postup zberu, pri mierení
+  a výstrele = `aimPower` (každý cast začína `DEFAULT_POWER 0,5`). `HandInput.updateModifierPower`:
+  druhá ruka (nie kúzelník) → štipka 0,3 … 1,1 → 0..1, vyhladené exponenciálne (8/s ≈ 0,3 s);
+  bez druhej ruky sila ostáva. Myš: koliesko počas mierenia ±0,1 (mimo castu koliesko ovláda
+  kameru). Sila ako pásik v náhľade aj v paneli výkonu. Štipka v ladiacom texte a v zázname R.

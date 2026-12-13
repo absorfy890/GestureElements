@@ -137,10 +137,20 @@ export function palmNormal(pts, hand = 'right') {
 }
 
 /**
+ * Štipka: vzdialenosť špičiek palca a ukazováka k veľkosti dlane (nezávisí od vzdialenosti ruky
+ * od kamery). Zovreté prsty ≈ 0,2, roztiahnuté ≈ 1,2+.
+ * Vstup: pts — 21 bodov v px. Výstup: číslo ≥ 0.
+ */
+export function pinchRatio(pts) {
+    return distance(pts[THUMB_TIP], pts[INDEX_TIP]) / palmSize(pts);
+}
+
+/**
  * Všetky príznaky jedného snímku naraz (to, čo sa dá zistiť bez histórie).
  * Vstup:  landmarks — 21 bodov z MediaPipe (0..1); width, height — rozmery videa v px;
  *         hand — 'right' | 'left'.
- * Výstup: { center, size, openness, normal } — význam pri palmCenter, palmSize, openness, palmNormal.
+ * Výstup: { center, size, openness, normal, pinch } — význam pri palmCenter, palmSize, openness,
+ *         palmNormal, pinchRatio.
  */
 export function snapshotFeatures(landmarks, width, height, hand = 'right') {
     const pts = landmarks.map((p) => toPixels(p, width, height));
@@ -149,6 +159,7 @@ export function snapshotFeatures(landmarks, width, height, hand = 'right') {
         size: palmSize(pts),
         openness: openness(pts),
         normal: palmNormal(pts, hand),
+        pinch: pinchRatio(pts),
     };
 }
 

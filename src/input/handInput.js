@@ -21,8 +21,20 @@ const CAST_RESULT_MS = 1000; // ako dlho ukazovať v náhľade výsledok castu (
 const CAMERA_FRAME_MS = 1000 / 30; // trvanie jedného snímku kamery pri 30 snímkach/s
 export const ELEMENT_ICON = { fire: '🔥', water: '💧' }; // živel v texte náhľadu a panela výkonu
 const STATE_RANK = { tracking: 2, holding: 1, lost: 0 }; // rámik náhľadu podľa „najlepšej“ ruky
+// Štipka druhej ruky → sila 0..1: pod CLOSED = 0, nad OPEN = 1 (pomer k veľkosti dlane, pinchRatio).
+const PINCH = { closed: 0.3, open: 1.1 };
+const POWER_SMOOTHING = 8; // 1/s — sila sa k štipke približuje plynulo (body ruky sa chvejú)
 
 /** Údaje jednej ruky (rovnaký index ako HandTracker.hands): príznaky, história, gestá. */
+/**
+ * Sila ako pásik a číslo, napr. „███░░ 0.62“.
+ * Vstup: power — 0..1. Výstup: reťazec.
+ */
+export function powerBar(power) {
+    const bars = Math.round(power * 5);
+    return `${'█'.repeat(bars)}${'░'.repeat(5 - bars)} ${power.toFixed(2)}`;
+}
+
 class HandSlot {
     constructor() {
         this.features = null;           // príznaky posledného snímku s rukou (snapshotFeatures); null = bez ruky
@@ -46,6 +58,7 @@ export class HandInput {
         this.previewVisible = true; // náhľad zobraziť (prepínač v GUI)
         this.recorder = null;      // FeatureRecorder (len vo vývojovom režime)
         this.slots = Array.from({ length: MAX_HANDS }, () => new HandSlot());
+        this.lastTimestamp = null; // čas minulého update (ms) — krok vyhladenia sily
         this.castResult = null;    // { phase, element, until } — posledný výstrel / zrušenie na zobrazenie
         this.detectMeter = new RateMeter(); // detekcie za sekundu a ich trvanie
         this.lightHint = new LightHint(container); // „málo svetla“, keď kamera dáva málo snímok
@@ -98,6 +111,7 @@ export class HandInput {
         const d = this.detectMeter;
         this.lightHint.update(d.avgDuration > CAMERA_FRAME_MS ? 0 : d.perSecond, timestamp);
         this.updateFeatures(timestamp);
+        this.updateModifierPower(timestamp);
         const event = this.updateGestures(timestamp);
         // Text sa skladá v každom snímku (mení sa aj bez nového snímku kamery: odpočet merania,
         // zobrazenie výsledku castu); HandPreview mení DOM len pri zmene textu.
@@ -137,6 +151,24 @@ export class HandInput {
             }
         });
         this.recorder?.update(timestamp, t.ranDetection ? this.recorderSample() : null);
+    }
+
+    /**
+     * Druhá ruka (modifikátor) počas mierenia: štipka → sila kúzla kúzelníka, plynulo.
+     * Bez druhej ruky sila ostáva (na začiatku castu DEFAULT_POWER).
+     * Vstup: timestamp — čas v ms. Výstup: žiadny (mení aimPower rozpoznávača kúzelníka).
+     */
+    updateModifierPower(timestamp) {
+        const dt = this.lastTimestamp === null ? 0 : (timestamp - this.lastTimestamp) / 1000;
+        this.lastTimestamp = timestamp;
+        const caster = this.casterIndex;
+        const modifier = this.slots.find((s, i) => i !== caster && s.features);
+        if (caster < 0 || !modifier) {
+            return;
+        }
+        const target = Math.min(1, Math.max(0, (modifier.features.pinch - PINCH.closed) / (PINCH.open - PINCH.closed)));
+        const g = this.slots[caster].gestures;
+        g.aimPower += (target - g.aimPower) * Math.min(1, POWER_SMOOTHING * dt);
     }
 
     /**
@@ -201,7 +233,7 @@ export class HandInput {
             return `cast  ${icon} zber ${'█'.repeat(bars)}${'░'.repeat(5 - bars)}`;
         }
         if (intent?.phase === 'aim') {
-            return `cast  ${icon} mieri x${intent.aim.x.toFixed(2)} y${intent.aim.y.toFixed(2)}`;
+            return `cast  ${icon} mieri, sila ${powerBar(intent.power)}`;
         }
         if (this.castResult && timestamp < this.castResult.until) {
             return this.castResult.phase === 'release'
@@ -213,7 +245,7 @@ export class HandInput {
 
     /**
      * Príznaky aktuálneho snímku kamery pre FeatureRecorder (ploché čísla, ľahko sa porovnávajú).
-     * Výstup: { state, open, speed, vx, vy, depth, nx, ny, nz }; bez ruky len { state }.
+     * Výstup: { state, open, speed, vx, vy, depth, nx, ny, nz, pinch }; bez ruky len { state }.
      */
     recorderSample() {
         const i = this.mainIndex;
@@ -225,7 +257,7 @@ export class HandInput {
         const v = motion.velocity;
         return {
             state: 'tracking', open: f.openness, speed: v.speed, vx: v.x, vy: v.y,
-            depth: motion.depthRate, nx: f.normal.x, ny: f.normal.y, nz: f.normal.z,
+            depth: motion.depthRate, nx: f.normal.x, ny: f.normal.y, nz: f.normal.z, pinch: f.pinch,
         };
     }
 
@@ -245,7 +277,7 @@ export class HandInput {
         const fmt = (x) => (x >= 0 ? '+' : '') + x.toFixed(2); // so znamienkom, rovnaká šírka
         return [
             ...lines,
-            `open  ${f.openness.toFixed(2)}   dlaň ${f.size.toFixed(0)} px`,
+            `open  ${f.openness.toFixed(2)}   dlaň ${f.size.toFixed(0)} px   štipka ${f.pinch.toFixed(2)}`,
             `norm  x${fmt(n.x)} y${fmt(n.y)} z${fmt(n.z)}`,
             `rýchl x${fmt(v.x)} y${fmt(v.y)} |${v.speed.toFixed(1)}|`,
             `hĺbka ${fmt(motion.depthRate)} /s`,

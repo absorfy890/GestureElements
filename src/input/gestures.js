@@ -31,9 +31,13 @@ const COOLDOWN_MS = 500; // po uvoľnení / zrušení sa chvíľu nový zber nez
  *   'aiming'   — kúzlo je pripravené, ruka mieri; čaká sa na uvoľnenie alebo zrušenie.
  * Zámer (this.intent), alebo null v stave 'idle':
  *   { hand, element, variant, phase: 'charge'|'aim'|'release'|'cancel', aim: { x, y }, power }
- *   aim — stred dlane v zrkadlovom obraze 0..1 (ako ho vidí používateľ); power — 0..1.
+ *   aim — stred dlane v zrkadlovom obraze 0..1 (ako ho vidí používateľ); power — 0..1:
+ *   pri zbere postup zberu, pri mierení a výstrele sila kúzla (aimPower).
  *   'release' a 'cancel' trvajú jediný snímok (udalosť), potom sa automat vráti do 'idle'.
  */
+// Sila kúzla pri mierení a výstrele, kým ju nezmení modifikátor (štipka druhej ruky, koliesko myši).
+export const DEFAULT_POWER = 0.5;
+
 export class GestureRecognizer {
     /**
      * @param {'right'|'left'} hand         ktorá ruka (do zámeru; V1 len 'right')
@@ -52,6 +56,7 @@ export class GestureRecognizer {
 
         this.state = 'idle';
         this.power = 0;                // ako ďaleko je zber (0..1)
+        this.aimPower = DEFAULT_POWER; // sila pri mierení a výstrele (nastavuje HandInput zo štipky)
         this.intent = null;
         this.stateStart = 0;           // kedy (ms) začal aktuálny stav
         this.cooldownUntil = -Infinity; // do kedy (ms) sa nový zber nezačne
@@ -117,6 +122,7 @@ export class GestureRecognizer {
         if (gesture) {
             this.active = gesture;
             this.power = 0;
+            this.aimPower = DEFAULT_POWER; // každý cast začína od predvolenej sily
             this.enter(nowMs, 'charging');
         }
     }
@@ -176,7 +182,7 @@ export class GestureRecognizer {
             phase: charging ? 'charge' : 'aim',
             // Zrkadlenie x → 1 − x: používateľ vidí seba ako v zrkadle, ruka doprava = mieri doprava.
             aim: { x: 1 - features.center.x / this.frameWidth, y: features.center.y / this.frameHeight },
-            power: charging ? this.power : 1,
+            power: charging ? this.power : this.aimPower, // zber = len prah, silu dáva modifikátor
         };
     }
 }

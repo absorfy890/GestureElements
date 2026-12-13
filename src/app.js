@@ -26,7 +26,7 @@ import { WaterFx } from './fx/water.js';
 import { SteamFx } from './fx/steam.js';
 import { DebrisFx } from './fx/debris.js';
 import { MouseInput } from './input/mouse.js';
-import { HandInput, ELEMENT_ICON } from './input/handInput.js';
+import { HandInput, ELEMENT_ICON, powerBar } from './input/handInput.js';
 import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
 
 const MAX_DT = 0.1; // najdlhší krok simulácie (s) — po skrytí karty by inak stav „preskočil“ dlhý čas
@@ -246,10 +246,12 @@ export class App {
 
     /** Zobrazí aktuálne merania výkonu v PerfOverlay. Vstup/výstup: žiadny. */
     updatePerf() {
+        const intent = this.castIntent();
         this.perf.show([
             `Render ${this.renderMeter.perSecond.toFixed(0)} FPS`,
             this.handInput.perfLine(),
             `Myš    ${ELEMENT_ICON[this.mouse.element]} (klávesy 1 / 2)`,
+            ...(intent?.phase === 'aim' ? [`Sila   ${powerBar(intent.power)}`] : []),
         ]);
     }
 

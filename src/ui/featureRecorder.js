@@ -34,7 +34,7 @@ export class FeatureRecorder {
     /**
      * Volá sa v každom snímku vykreslenia: posúva fázy a pri zázname ukladá vzorky.
      * Vstup:  nowMs  — čas snímku v ms;
-     *         sample — príznaky z nového snímku kamery { state, open, speed, vx, vy, depth, nx, ny, nz },
+     *         sample — príznaky z nového snímku kamery { state, open, speed, vx, vy, depth, nx, ny, nz, pinch },
      *                  alebo null, ak kamera v tomto snímku nič nové nedodala.
      * Výstup: žiadny.
      */
@@ -80,7 +80,7 @@ export class FeatureRecorder {
         const tracked = all.filter((s) => s.state === 'tracking');
         const lines = [`Meranie #${this.count}: snímok ${all.length}, ruka v ${tracked.length}, ` +
             `bez ruky ${all.length - tracked.length}`];
-        for (const key of ['open', 'speed', 'vx', 'vy', 'depth', 'nx', 'ny', 'nz']) {
+        for (const key of ['open', 'speed', 'vx', 'vy', 'depth', 'nx', 'ny', 'nz', 'pinch']) {
             const values = tracked.map((s) => s[key]);
             if (values.length === 0) {
                 break;
