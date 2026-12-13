@@ -17,15 +17,16 @@ import * as THREE from 'three';
 import { EFFECT_OUTPUT_GLSL } from '../world/sceneSetup.js';
 import { ParticleSystem } from './particles.js';
 import { waterShadeGLSL } from './waterShading.js';
-import { rand, upToNormal } from './fxMath.js';
+import { rand, upToNormal, powerScale } from './fxMath.js';
 
 const CAPACITY = 2000;   // najviac kvapiek naraz
 const GRAVITY = -9.8;    // kvapky padajú (jednotky/s²)
 
 // Guľa vody: rovnaká v ruke aj za letu (vyletí tá istá guľa, ďalej ju zmenšuje len perspektíva).
-// V ruke rastie so silou (intent.power 0..1) od HAND_MIN-násobku po plný polomer.
+// Polomer podľa sily (powerScale, sila 0,5 = BALL_RADIUS): slabá = malá guľa, silná = veľká
+// (viac vody). V ruke počas zberu rastie so zobrazenou silou 0 → 0,5, pri mierení podľa sily.
 const BALL_RADIUS = 0.3;        // jednotky scény (kotva ruky je 1,5 pred kamerou)
-const HAND_MIN = 0.3;
+const SIZE_BY_POWER = { atZero: 0.4, atOne: 1.5 };
 const BALL_THICKNESS = 0.6;      // „hrúbka“ vody v strede gule pre farbu (prehnaná, guľa je malá)
 const WOBBLE = 0.12;             // ako veľmi sa povrch gule chveje (podiel polomeru)
 // Slza za letu: dĺžka chvosta (uTail) = TAIL_PER_SPEED · rýchlosť, najviac TAIL_MAX. Objem vody sa
@@ -33,6 +34,7 @@ const WOBBLE = 0.12;             // ako veľmi sa povrch gule chveje (podiel pol
 const TAIL_PER_SPEED = 0.35;     // pri štartovej rýchlosti vody 15 → chvost ~4
 const TAIL_MAX = 10;
 const TAIL_NARROW = 0.2;
+const SPLASH_BY_POWER = { atZero: 0.6, atOne: 1.3 }; // počet a rýchlosť kvapiek špliechu
 // Sprej: kúsky vody odtrhnuté zo zadku gule. Kúsok si drží posun voči guli (nie vlastnú fyziku):
 // posun rastie dozadu rýchlosťou SPRAY_LAG (zaostáva) a mierne do strán (SPRAY_SIDE), a zároveň
 // sa sťahuje ku guli rýchlosťou SPRAY_PULL (dobieha ju) → kúsky visia v zástupe za guľou,
@@ -43,7 +45,7 @@ const SPRAY_RATE = 260;          // kúskov/s z jednej gule
 const SPRAY_LAG = { min: 2, max: 7 };      // jednotky/s dozadu
 const SPRAY_SIDE = { min: 0.1, max: 0.8 };  // jednotky/s do strán (kolmo na let)
 const SPRAY_PULL = 0.5;          // 1/s
-const SPRAY_SIZE = { min: 0.06, max: 0.4 };  // podiel BALL_RADIUS
+const SPRAY_SIZE = { min: 0.06, max: 0.4 };  // podiel polomeru gule
 const SPRAY_LIFE = { min: 0.4, max: 0.8 };  // s
 const SPRAY_STRETCH = { min: 1.5, max: 4 };
 const SPRAY_SNAP = 0.3;         // s
@@ -179,6 +181,14 @@ const dropFragmentShader = /* glsl */ `
 `;
 
 /**
+ * Polomer gule vody podľa sily (v ruke aj za letu rovnaký → vyletí tá istá guľa).
+ * Vstup: power — sila 0..1. Výstup: polomer (jednotky scény).
+ */
+function ballRadius(power) {
+    return BALL_RADIUS * powerScale(power, SIZE_BY_POWER.atZero, SIZE_BY_POWER.atOne);
+}
+
+/**
  * Objem slzy z ballVertexShader (jednotková guľa, chvost tail, bez chvenia) ako násobok objemu gule.
  * Predná polovica je pologuľa; zadnú delíme na tenké plátky: plátok v hĺbke z (0..1) má polomer
  * √(1 − z²) · (1 − TAIL_NARROW·z) a po natiahnutí (z → z + z²·tail) hrúbku dz · (1 + 2z·tail).
@@ -281,7 +291,7 @@ export class WaterFx {
     showInHand(anchor, power, dt) {
         this.ballInHand.visible = true;
         this.ballInHand.position.copy(anchor);
-        this.ballInHand.scale.setScalar(BALL_RADIUS * THREE.MathUtils.lerp(HAND_MIN, 1, power));
+        this.ballInHand.scale.setScalar(ballRadius(power));
     }
 
     /** Skryje vodu v ruke (necastuje sa voda). Vstup/výstup: žiadny. */
@@ -298,6 +308,7 @@ export class WaterFx {
     launch(power) {
         return {
             power,
+            radius: ballRadius(power),
             mesh: this.createBall(this.createBallMaterial(0)),
             position: new THREE.Vector3(),
             direction: new THREE.Vector3(0, 0, 1),
@@ -318,7 +329,7 @@ export class WaterFx {
         ball.mesh.lookAt(position.x + velocity.x, position.y + velocity.y, position.z + velocity.z); // +z = smer letu
         const tail = Math.min(TAIL_PER_SPEED * velocity.length(), TAIL_MAX);
         ball.mesh.material.uniforms.uTail.value = tail;
-        ball.mesh.scale.setScalar(BALL_RADIUS / Math.cbrt(teardropVolumeRatio(tail)));
+        ball.mesh.scale.setScalar(ball.radius / Math.cbrt(teardropVolumeRatio(tail)));
         this.emitSpray(ball, dt);
     }
 
@@ -339,7 +350,7 @@ export class WaterFx {
                 offset: ball.direction.clone().multiplyScalar(-ball.mesh.scale.x), // zo zadku hlavy (skutočný polomer, s chvostom je menší)
                 lag: rand(SPRAY_LAG.min, SPRAY_LAG.max),
                 side,
-                size: BALL_RADIUS * THREE.MathUtils.lerp(SPRAY_SIZE.min, SPRAY_SIZE.max, Math.random() ** 2.5),
+                size: ball.radius * THREE.MathUtils.lerp(SPRAY_SIZE.min, SPRAY_SIZE.max, Math.random() ** 2.5),
                 stretch: rand(SPRAY_STRETCH.min, SPRAY_STRETCH.max),
                 life: rand(SPRAY_LIFE.min, SPRAY_LIFE.max),
                 age: 0,
@@ -393,7 +404,8 @@ export class WaterFx {
                 s.life = Math.min(s.life, s.age + SPRAY_FADE);
             }
         }
-        this.emitSplash(point, normal, Math.round(SPLASH_COUNT * ball.power), 0.6 + 0.4 * ball.power);
+        const strength = powerScale(ball.power, SPLASH_BY_POWER.atZero, SPLASH_BY_POWER.atOne);
+        this.emitSplash(point, normal, Math.round(SPLASH_COUNT * 0.8 * strength), strength);
     }
 
     /**

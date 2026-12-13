@@ -4,7 +4,8 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    11.12.2026
  * Verzia:   0.1 (V1)
- * Popis:    Náhodné číslo v rozsahu a natočenie „nahor“ do smeru normály povrchu (špliechy, záblesk).
+ * Popis:    Náhodné číslo v rozsahu, násobok podľa sily kúzla a natočenie „nahor“ do smeru normály
+ *           povrchu (špliechy, záblesk).
  */
 import * as THREE from 'three';
 
@@ -16,6 +17,17 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export function rand(a, b) {
     return a + Math.random() * (b - a);
+}
+
+/**
+ * Násobok podľa sily kúzla: sila 0,5 (predvolená) = 1 → stredná sila vyzerá ako doteraz;
+ * k sile 0 lineárne do atZero, k sile 1 do atOne.
+ * Vstup: power — sila 0..1, atZero, atOne — násobok pri sile 0 a 1. Výstup: číslo.
+ */
+export function powerScale(power, atZero, atOne) {
+    return power < 0.5
+        ? THREE.MathUtils.lerp(atZero, 1, power * 2)
+        : THREE.MathUtils.lerp(1, atOne, power * 2 - 1);
 }
 
 /**

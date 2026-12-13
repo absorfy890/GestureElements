@@ -27,6 +27,7 @@ import { SteamFx } from './fx/steam.js';
 import { DebrisFx } from './fx/debris.js';
 import { MouseInput } from './input/mouse.js';
 import { HandInput, ELEMENT_ICON, powerBar } from './input/handInput.js';
+import { DEFAULT_POWER } from './input/gestures.js';
 import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
 
 const MAX_DT = 0.1; // najdlhší krok simulácie (s) — po skrytí karty by inak stav „preskočil“ dlhý čas
@@ -38,6 +39,14 @@ export const QUALITY = {
     stredná: { pixelRatio: 1, bloom: true, density: 0.7 },
     vysoká: { pixelRatio: Math.min(window.devicePixelRatio, 2), bloom: true, density: 1 },
 };
+
+/**
+ * Sila živlu v ruke: počas zberu rastie od 0 po predvolenú, pri mierení je to sila kúzla
+ * (bez skoku na konci zberu). Vstup: intent — zámer castu. Výstup: 0..1.
+ */
+function shownPower(intent) {
+    return intent.phase === 'charge' ? intent.power * DEFAULT_POWER : intent.power;
+}
 
 export class App {
     /**
@@ -151,7 +160,7 @@ export class App {
         const anchor = handAnchor(this.camera);
         for (const fx of Object.values(this.effects)) {
             if (intent?.element === fx.element) {
-                fx.showInHand(anchor, intent.power, dt);
+                fx.showInHand(anchor, shownPower(intent), dt);
             } else {
                 fx.hideInHand();
             }

@@ -11,12 +11,17 @@
  *           Nový živel = nová veličina. Nezávisí od Three.js.
  */
 import { cellSquare, cellNeighbors } from './grid.js';
+import { powerScale } from '../fx/fxMath.js';
 
 // Dopad podľa živlu: ktorú veličinu mení, polomer (jednotky scény) a koľko pridá v strede.
 // Voda pridá vodu na povrch (hĺbka v jednotkách scény), nie priamo vlhkosť pôdy.
+// Násobky podľa sily kúzla (sila 0,5 = násobok 1, ako bez sily): amountByPower — množstvo,
+// radiusByPower — polomer (väčšia guľa vody zmočí väčší kruh).
 const HIT = {
-    fire: { field: 'heat', radius: 1.5, amount: 1 },
-    water: { field: 'water', radius: 0.8, amount: 0.3 },
+    fire: { field: 'heat', radius: 1.5, amount: 1,
+        amountByPower: { atZero: 0.5, atOne: 1.6 }, radiusByPower: { atZero: 0.8, atOne: 1.3 } },
+    water: { field: 'water', radius: 0.8, amount: 0.3,
+        amountByPower: { atZero: 0.5, atOne: 1.6 }, radiusByPower: { atZero: 0.7, atOne: 1.3 } },
 };
 // Rozšplechnutie: každý dopad vytlačí z kruhu SPLASH_RADIUS · polomer dopadu podiel vody
 // SPLASH_PUSH (· sila) do medzikružia až po SPLASH_RING-násobok polomeru; späť ju vráti stekanie.
@@ -208,11 +213,13 @@ export class GroundState {
      * Vstup: element — živel ('fire' | 'water'), x, z — miesto dopadu (svet),
      *        power — sila kúzla 0..1 (intent.power). Výstup: žiadny.
      */
-    hit(element, x, z, power = 1) {
+    hit(element, x, z, power = 0.5) {
         const rule = HIT[element];
         if (rule) {
-            this.splashWater(x, z, rule.radius, SPLASH_PUSH * power);
-            this.addAround(this[rule.field], x, z, rule.radius, rule.amount * power);
+            const amount = powerScale(power, rule.amountByPower.atZero, rule.amountByPower.atOne);
+            const radius = rule.radius * powerScale(power, rule.radiusByPower.atZero, rule.radiusByPower.atOne);
+            this.splashWater(x, z, radius, SPLASH_PUSH * Math.min(1, amount));
+            this.addAround(this[rule.field], x, z, radius, rule.amount * amount);
         }
     }
 

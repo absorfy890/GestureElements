@@ -20,8 +20,10 @@
 import * as THREE from 'three';
 import { trajectoryAt, velocityAt } from './aim.js';
 import { normalAt } from '../world/terrain.js';
+import { powerScale } from '../fx/fxMath.js';
 
 const MIN_RIPPLE = 0.5; // aj slabé kúzlo urobí na kaluži viditeľné kruhy
+const STRENGTH_BY_POWER = { atZero: 0.6, atOne: 1.4 }; // úlomky a vlny podľa sily (0,5 = 1)
 const DEBRIS_MAX_PUDDLE = 0.04; // hlbšia kaluž: zem pod vodou nevyletí, len voda vystrekne
 const CRATER_MAX_PUDDLE = 0.15; // hlboká voda náraz utlmí: kráter plytší, od tejto hĺbky žiadny
 
@@ -88,14 +90,15 @@ export class Projectiles {
             this.effects.water.puddleSplash(p.impact, this.normal, puddle);
         }
         const damping = Math.max(0, 1 - puddle / CRATER_MAX_PUDDLE);
-        const soil = damping > 0 ? this.craters.dig(p.element, x, z, p.power * damping) : null;
+        const soil = damping > 0 ? this.craters.dig(p.element, x, z, p.power, damping) : null;
         this.groundState.hit(p.element, x, z, p.power);
+        const strength = powerScale(p.power, STRENGTH_BY_POWER.atZero, STRENGTH_BY_POWER.atOne);
         if (soil !== null && puddle < DEBRIS_MAX_PUDDLE) {
             // Úlomky nesú teplo zeme po dopade a zotrvačnosť gule (rýchlosť v čase dopadu).
             const heat = this.groundState.valueAt('heat', x, z);
             velocityAt(p.velocity, p.gravity, p.time, this.velocity);
-            this.debris.burst(p.impact, this.normal, this.velocity, soil, heat, p.power);
+            this.debris.burst(p.impact, this.normal, this.velocity, soil, heat, Math.min(1, strength));
         }
-        this.waterSurface.ripple(x, z, Math.max(p.power, MIN_RIPPLE));
+        this.waterSurface.ripple(x, z, Math.max(strength, MIN_RIPPLE));
     }
 }

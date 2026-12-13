@@ -33,7 +33,9 @@ export class ParticleSystem {
         this.velocities = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3);
         // Smer natočenia častice (svet) pri vzniku: oheň podľa neho otáča jazyk, ostatné ho ignorujú.
         this.directions = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3);
-        for (const a of [this.positions, this.sizes, this.lives, this.velocities, this.directions]) {
+        // Žiar častice 0..1 (0,5 = bežný): oheň podľa neho mení farbu, ostatné ho ignorujú.
+        this.heats = new THREE.BufferAttribute(new Float32Array(capacity).fill(0.5), 1);
+        for (const a of [this.positions, this.sizes, this.lives, this.velocities, this.directions, this.heats]) {
             a.setUsage(THREE.DynamicDrawUsage);
         }
         // Len na CPU: vek a dĺžka života.
@@ -46,6 +48,7 @@ export class ParticleSystem {
         geometry.setAttribute('aLife', this.lives);
         geometry.setAttribute('aVelocity', this.velocities);
         geometry.setAttribute('aDirection', this.directions);
+        geometry.setAttribute('aHeat', this.heats);
         this.points = new THREE.Points(geometry, material);
         this.points.frustumCulled = false; // obálka sa neprepočítava → inak by častice mohli zmiznúť
         scene.add(this.points);
@@ -55,15 +58,18 @@ export class ParticleSystem {
      * Vypustí jednu časticu.
      * Vstup: position — THREE.Vector3 (alebo {x,y,z}), velocity — {x,y,z} (jednotky/s),
      *        lifetime — dĺžka života (s), size — veľkosť (jednotky scény),
-     *        direction — smer natočenia {x,y,z} (nepovinný, predvolene nahor). Výstup: žiadny.
+     *        direction — smer natočenia {x,y,z} (nepovinný, predvolene nahor),
+     *        heat — žiar 0..1 (nepovinný, 0,5 = bežný). Výstup: žiadny.
      */
-    emit(position, velocity, lifetime, size, direction = UP) {
+    emit(position, velocity, lifetime, size, direction = UP, heat = 0.5) {
         const i = this.next;
         this.next = (i + 1) % this.capacity;
         this.positions.setXYZ(i, position.x, position.y, position.z);
         this.velocities.setXYZ(i, velocity.x, velocity.y, velocity.z);
         this.directions.setXYZ(i, direction.x, direction.y, direction.z);
         this.directions.needsUpdate = true;
+        this.heats.setX(i, heat);
+        this.heats.needsUpdate = true;
         this.ages[i] = 0;
         this.lifetimes[i] = lifetime;
         this.sizes.setX(i, size);

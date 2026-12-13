@@ -443,3 +443,12 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   druhá ruka (nie kúzelník) → štipka 0,3 … 1,1 → 0..1, vyhladené exponenciálne (8/s ≈ 0,3 s);
   bez druhej ruky sila ostáva. Myš: koliesko počas mierenia ±0,1 (mimo castu koliesko ovláda
   kameru). Sila ako pásik v náhľade aj v paneli výkonu. Štipka v ladiacom texte a v zázname R.
+- **Sila vo vzhľade (13.12.):** `powerScale(power, atZero, atOne)` (fxMath) — sila 0,5 = násobok 1
+  (predvolená sila vyzerá ako pred zavedením sily), k 0 / 1 lineárne. Oheň: atribút častice `aHeat`
+  (particles.js, predvolene 0,5) → shader mieša od tmavšej červenej (slabý) po svetlé jadro a modrý
+  okraj (silný, jas mierne znížený, inak sa s bloomom prepáli do bielej); guľa väčšia (×0,7…1,35),
+  dlhší chvost (život častíc ×0,8…1,7), kráter hlbší (`CRATER.fire.depthByPower` ×0,4…1,6).
+  Voda: len veľkosť gule (`ballRadius`, ×0,4…1,5; v ruke aj za letu rovnaká), tvar slzy a rýchlosť
+  sa nemenia, nekope; množstvo a polomer zmočenia podľa sily (`HIT.water`). Prvý pokus (prúd,
+  rýchlosť, kopanie od prahu) bol zložitý → zjednodušené. V ruke: počas zberu zobrazená sila
+  0 → 0,5 (bez skoku na začiatku mierenia).

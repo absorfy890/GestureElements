@@ -10,11 +10,14 @@
  */
 import { MAX_HEIGHT } from './terrain.js';
 import { cellSquare } from './grid.js';
+import { powerScale } from '../fx/fxMath.js';
 
-// Najväčšia hĺbka krátera (jednotky scény) pri sile 1 na piesku podľa živlu; voda nekope.
-const DEPTH = { fire: 0.6 };
+// Kráter podľa živlu (voda nekope): depth — hĺbka (jednotky scény) na piesku pri sile 0,5,
+// radius — polomer jamy; hĺbka sa násobí podľa sily (depthByPower, sila 0,5 = 1).
+const CRATER = {
+    fire: { depth: 0.6, radius: 1.3, depthByPower: { atZero: 0.4, atOne: 1.6 } },
+};
 const HARD_SHALLOW = 0.85;   // skala (tvrdosť 1) má hĺbku · (1 − HARD_SHALLOW)
-const RADIUS = 1.3;          // polomer jamy (jednotky scény)
 const RIM_WIDTH = 0.5;       // val za okrajom jamy: šírka ako podiel polomeru
 const RIM_HEIGHT = 0.25;     // výška valu ako podiel hĺbky
 const LOWEST = -1;           // dno nesmie klesnúť pod túto výšku (jednotky scény)
@@ -52,11 +55,6 @@ export class Craters {
     }
 
     /**
-     * Vyhĺbi kráter v mieste dopadu (ak živel kope).
-     * Vstup: element — živel, x, z — miesto dopadu (svet), power — sila 0..1.
-     * Výstup: tvrdosť zeme v strede dopadu 0..1 (pre úlomky), alebo null, ak sa nekopalo.
-     */
-    /**
      * Tvrdosť zeme v bode (piesok 0 … skala 1); mimo terénu ako skala.
      * Vstup: x, z — súradnice sveta. Výstup: číslo 0..1.
      */
@@ -65,16 +63,24 @@ export class Craters {
         return i < 0 ? 1 : this.hardness[i];
     }
 
-    dig(element, x, z, power) {
-        const depthMax = DEPTH[element];
-        if (!depthMax) {
+    /**
+     * Vyhĺbi kráter v mieste dopadu (ak živel kope).
+     * Vstup: element — živel, x, z — miesto dopadu (svet), power — sila 0..1,
+     *        damping — utlmenie vodou nad zemou 0..1 (1 = bez kaluže).
+     * Výstup: tvrdosť zeme v strede dopadu 0..1 (pre úlomky), alebo null, ak sa nekopalo.
+     */
+    dig(element, x, z, power, damping = 1) {
+        const rule = CRATER[element];
+        const factor = rule ? powerScale(power, rule.depthByPower.atZero, rule.depthByPower.atOne) * damping : 0;
+        if (factor <= 0) {
             return null;
         }
-        const { state, heightmap, hardness } = this;
+        const { state, heightmap } = this;
         const { col, row } = state.toGrid(x, z);
         const soil = this.hardnessAt(x, z);
-        const depth = depthMax * power * (1 - HARD_SHALLOW * soil);
-        const outer = RADIUS * (1 + RIM_WIDTH);
+        const depth = rule.depth * factor * (1 - HARD_SHALLOW * soil);
+        const radius = rule.radius;
+        const outer = radius * (1 + RIM_WIDTH);
         const cell = state.cellSize;
         const { c0, c1, r0, r1 } = cellSquare(col, row, outer / cell, state.width, state.height);
         const pos = this.geometry.attributes.position;
@@ -84,7 +90,7 @@ export class Craters {
                 if (d >= outer) {
                     continue;
                 }
-                const t = d / RADIUS;
+                const t = d / radius;
                 const dy = t < 1
                     ? -depth * (1 - t * t)                                          // miska jamy
                     : depth * RIM_HEIGHT * Math.sin((Math.PI * (t - 1)) / RIM_WIDTH); // val
