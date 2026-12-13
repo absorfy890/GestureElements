@@ -30,6 +30,7 @@ export class SteamFx {
         this.particles = new ParticleSystem(scene, material, CAPACITY, { buoyancy: 1.0, drag: 1.2 });
         this.cells = new Uint32Array(groundState.steam.length); // bunky s parou (prvých count platí)
         this.debt = 0;
+        this.density = 1; // násobok počtu chumáčov (preset kvality)
     }
 
     /**
@@ -49,7 +50,7 @@ export class SteamFx {
         if (count === 0) {
             this.debt = 0;
         } else {
-            this.debt += Math.min(RATE_MAX, total * RATE_PER_STEAM) * dt;
+            this.debt += Math.min(RATE_MAX, total * RATE_PER_STEAM) * this.density * dt;
             const p = new THREE.Vector3();
             while (this.debt >= 1) {
                 this.debt -= 1;

@@ -409,3 +409,23 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   kývanie sínusom v čase podľa náhodného seedu z `gl_VertexID`), jadro jasnejšie ako 1 → bloom;
   farby ohňa písané priamo lineárne (aditívny efekt bez prevodu sRGB). Dym nad horiacou zemou
   a para zdieľajú materiál chumáčov `fx/puffs.js` (farba, nepriehľadnosť, rast ako parametre).
+- **Správanie ohňa (13.12.):** tri sústavy častíc — plamene (zem + ruka; jazyk stojí, narastie
+  a opadne `uPulse`, starnúci sa stáča nahor `uCurl 0,7` → zvíjajúci sa trs), guľa (+ výšľah pri
+  dopade; `uCurl 0`, život 0,1–0,22 s) a iskry. Smer jazyka = nahor − rýchlosť zdroja · koeficient
+  (`BALL_FLOW 0,5`, `HAND_FLOW 1,2`, rýchlosť ruky z posunu kotvy, vyhladená), uložený pri vzniku
+  v atribúte `aDirection`; vo vertex shaderi premietnutý na obrazovku (`screenDirection`: rozdiel
+  priemetov, korekcia pomeru strán, smer ku kamere → nahor), fragment shader otočí tvar jazyka.
+  Spodok jazyka posunutý do miesta častice (nie stred štvorca). Miešanie premultiplied
+  (`One, OneMinusSrcAlpha`, alfa · `COVER 0,7`) → jas trsu sa nasýti namiesto bieleho fľaku.
+  Iskry: vlastný shader, elipsa natiahnutá podľa rýchlosti, farba od bielo-žltej (nad 1 → bloom)
+  po červenú, gravitácia; počet 6 (piesok) … 40 (skala) a rýchlosť podľa tvrdosti zeme
+  (`Craters.hardnessAt`, nový parameter `impact(…, hardness)` rozhrania efektu živlu).
+- **GUI (13.12.):** `ui/settingsPanel.js`, lil-gui 0.21.0 (presná verzia, lokálne v node_modules,
+  CSS si vkladá sám → offline). Panel vpravo hore, na začiatku zbalený: Čas (rýchlosť 0,1–3×
+  `App.timeScale`, pauza `App.paused` — kamera a cast idú ďalej, stojí len simulácia; krok sa
+  obmedzí `MAX_DT` až po násobení rýchlosťou), Zobrazenie (preset kvality `QUALITY` v app.js:
+  nízka 0,75 px · bez bloomu · hustota 0,4 / stredná 1 · bloom · 0,7 / vysoká ≤2 · bloom · 1;
+  hustota = násobok počtu plameňov, dymu a pary na zemi; dráha kúzla; náhľad kamery), živel myši
+  (`.listen()` → sleduje aj klávesy 1/2), obnoviť terén (nevratné → `window.confirm`).
+  Reset: `Craters.reset` (výšky z kópie pri štarte, vrcholy, normály), `GroundState.reset`,
+  `WaterSurface.reset` → `WaterWaves.reset`. Overené: po resete výšky aj stav presne ako na začiatku.

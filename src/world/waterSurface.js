@@ -138,6 +138,11 @@ export class WaterSurface {
         scene.add(this.mesh);
     }
 
+    /** Utíši vlny na hladine (pri resete terénu). Vstup/výstup: žiadny. */
+    reset() {
+        this.waves.reset();
+    }
+
     /**
      * Vlny z dopadu do vody (guľa, neskôr strom); kde voda nie je, nestane sa nič.
      * Vstup: x, z — miesto dopadu (svet), strength — sila 0..1. Výstup: žiadny.

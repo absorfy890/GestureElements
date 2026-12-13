@@ -55,7 +55,7 @@ const HEAT_DRY = 0.5;    // horúca pôda vysychá rýchlejšie: + teplo · HEAT
 // Šírenie ohňa (perkolácia): kým bunka horí plným palivom (BURN_TIME), zapáli každého zo 4 susedov
 // s pravdepodobnosťou SPREAD_CHANCE · palivo · (1 − vlhkosť) · sklon. Na štvorcovej mriežke je prah
 // perkolácie ≈ 0,5: pod ním požiar po pár bunkách sám zhasne, nad ním sa šíri ďalej.
-const SPREAD_CHANCE = 0.42; // rovina, plné palivo, sucho → tesne pod prahom (malé nepravidelné škvrny)
+const SPREAD_CHANCE = 0.48; // rovina, plné palivo, sucho → tesne pod prahom (malé nepravidelné škvrny)
 const SPREAD_UPHILL = 0.6;  // sklon: · (1 + SPREAD_UPHILL · stúpanie k susedovi), oheň ide hore svahom
 // Voda a oheň: stojaca voda bunku nenechá horieť a odoberá jej teplo; odobraté teplo vodu vyparí
 // na paru (čím viac tepla voda zobrala, tým viac pary a tým menej vody ostane).
@@ -109,6 +109,17 @@ export class GroundState {
         this.burning = new Uint32Array(n);   // indexy horiacich buniek (prvých burningCount platí)
         this.burningCount = 0;
         this.random = Math.random;           // zdroj náhody šírenia ohňa (testy ho môžu nahradiť)
+    }
+
+    /**
+     * Vráti zem do pôvodného stavu: bez tepla, vody, pary, spálenísk a ohňa (výšky obnoví Craters).
+     * Vstup/výstup: žiadny.
+     */
+    reset() {
+        for (const a of [this.heat, this.moisture, this.burnt, this.water, this.flowX, this.flowZ, this.steam]) {
+            a.fill(0);
+        }
+        this.burningCount = 0;
     }
 
     /**

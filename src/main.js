@@ -4,7 +4,7 @@
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
  * Verzia:   0.3 (V1)
- * Popis:    Zobrazí okno About, za ním vytvorí aplikáciu v kontajneri #app, spustí vykresľovaciu
+ * Popis:    Zobrazí okno About, za ním vytvorí aplikáciu v kontajneri #app a panel nastavení, spustí vykresľovaciu
  *           slučku a načíta kameru a model ruky; gestá zapne až po zatvorení okna.
  */
 import { App } from './app.js';
@@ -14,6 +14,7 @@ import { HandPreview } from './ui/handPreview.js';
 import { GestureRecognizer } from './input/gestures.js';
 import { loadHeightmap, HEIGHTMAP_URL } from './world/terrain.js';
 import { AboutDialog } from './ui/about.js';
+import { createSettingsPanel } from './ui/settingsPanel.js';
 
 // Okno About hneď pri štarte; všetko ďalej sa pripravuje za ním.
 const about = new AboutDialog(document.body);
@@ -28,6 +29,7 @@ if (terrainData.heightmap) {
 }
 
 const app = new App(document.getElementById('app'), terrainData.heightmap);
+createSettingsPanel(app);
 app.start();
 
 // Kamera a model sa spúšťajú až po scéne: scéna beží aj vtedy, keď zlyhajú (záložný vstup myšou).

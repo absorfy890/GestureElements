@@ -31,6 +31,14 @@ import { RateMeter, PerfOverlay } from './ui/fpsMeter.js';
 
 const MAX_DT = 0.1; // najdlhší krok simulácie (s) — po skrytí karty by inak stav „preskočil“ dlhý čas
 
+// Presety kvality (GUI): pomer pixelov plátna, bloom, hustota častíc na zemi (plamene, dym, para).
+// Cieľ ≥ 30 FPS: slabší počítač → nižší preset.
+export const QUALITY = {
+    nízka: { pixelRatio: 0.75, bloom: false, density: 0.4 },
+    stredná: { pixelRatio: 1, bloom: true, density: 0.7 },
+    vysoká: { pixelRatio: Math.min(window.devicePixelRatio, 2), bloom: true, density: 1 },
+};
+
 export class App {
     /**
      * @param {HTMLElement} container  prvok, do ktorého sa vloží plátno (canvas)
@@ -65,13 +73,17 @@ export class App {
         // Reakcie zeme (nie živly): para nad horúcou vodou, krátery a úlomky pri dopade.
         this.steam = new SteamFx(this.scene, this.groundState);
         this.debris = new DebrisFx(this.scene, this.heightAt);
-        const craters = new Craters(this.ground, heightmap, this.groundState, groundHardness(geometry));
+        this.craters = new Craters(this.ground, heightmap, this.groundState, groundHardness(geometry));
         this.projectiles = new Projectiles(this.effects, {
             groundState: this.groundState, waterSurface: this.waterSurface, heightAt: this.heightAt,
-            craters, debris: this.debris,
+            craters: this.craters, debris: this.debris,
         });
         this.timer = new THREE.Timer(); // čas medzi snímkami pre animácie (od V1)
         this.lastShot = null;           // hod z posledného snímku mierenia { start, velocity, gravity, impact, time } alebo null
+        // Nastavenia z GUI (ui/settingsPanel.js).
+        this.timeScale = 1;          // rýchlosť simulácie (0,25 = spomalenie, 2 = zrýchlenie)
+        this.paused = false;         // zastavený čas: kúzla, oheň, voda stoja; kamera a cast idú ďalej
+        this.showTrajectory = true;  // náhľad dráhy pri mierení
 
         // Meranie výkonu: snímky vykreslenia za sekundu (cieľ ≥ 30); detekciu ruky meria HandInput.
         this.renderMeter = new RateMeter();
@@ -117,7 +129,9 @@ export class App {
         this.controls.update();
         this.updateAim();
         // dt v rozsahu 0..MAX_DT: záporný krok (čas „dozadu“) by vyhasínanie obrátil na zahrievanie.
-        const dt = THREE.MathUtils.clamp(this.timer.getDelta(), 0, MAX_DT);
+        // Krok sa obmedzí až po násobení rýchlosťou → zrýchlenie nerozbije stekanie ani vlny.
+        const scale = this.paused ? 0 : this.timeScale;
+        const dt = THREE.MathUtils.clamp(this.timer.getDelta() * scale, 0, MAX_DT);
         this.updateFx(dt);
         this.groundState.update(dt);
         this.groundView.update();
@@ -179,7 +193,11 @@ export class App {
         const { points, impact, time } = computeTrajectory(start, velocity, gravity, this.heightAt);
         // Výstrel (release) príde v ďalšom snímku, keď sa už nemieri → zapamätať hod.
         this.lastShot = impact ? { start, velocity, gravity, impact, time } : null;
-        this.trajectory.show(points);
+        if (this.showTrajectory) {
+            this.trajectory.show(points);
+        } else {
+            this.trajectory.hide();
+        }
         if (impact) {
             this.aimCursor.moveTo(impact, normalAt(this.heightAt, impact.x, impact.z));
         } else {
@@ -201,6 +219,29 @@ export class App {
             this.projectiles.launch(this.lastShot, event.element, event.power);
         }
         this.handInput.showCastResult(event, timestamp);
+    }
+
+    /**
+     * Nastaví preset kvality: rozlíšenie plátna, bloom, hustotu častíc.
+     * Vstup: name — kľúč QUALITY. Výstup: žiadny.
+     */
+    setQuality(name) {
+        const { pixelRatio, bloom, density } = QUALITY[name];
+        this.renderer.setPixelRatio(pixelRatio);
+        this.composer.setPixelRatio(pixelRatio);
+        this.bloom.enabled = bloom;
+        this.effects.fire.density = density;
+        this.steam.density = density;
+    }
+
+    /**
+     * Vráti terén do pôvodného stavu: bez kráterov, ohňa, vody, pary a vĺn. Nevratné → potvrdzuje GUI.
+     * Vstup/výstup: žiadny.
+     */
+    resetTerrain() {
+        this.craters.reset();
+        this.groundState.reset();
+        this.waterSurface.reset();
     }
 
     /** Zobrazí aktuálne merania výkonu v PerfOverlay. Vstup/výstup: žiadny. */

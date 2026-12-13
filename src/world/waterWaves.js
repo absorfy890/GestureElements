@@ -32,6 +32,12 @@ export class WaterWaves {
         this.velocity = new Float32Array(width * height); // ako rýchlo sa výška mení
     }
 
+    /** Utíši hladinu (žiadne vlny). Vstup/výstup: žiadny. */
+    reset() {
+        this.wave.fill(0);
+        this.velocity.fill(0);
+    }
+
     /**
      * Dopad do vody: vtlačí hladinu v kruhu okolo bunky (v strede najviac); ďalej sa šíri sama.
      * Vstup: col, row — bunka (desatinné), radius — polomer (bunky), strength — hĺbka vtlačenia.

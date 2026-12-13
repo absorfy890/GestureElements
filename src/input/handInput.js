@@ -23,6 +23,7 @@ export class HandInput {
         this.tracker = null;       // HandTracker; null = bez kamery/modelu → len myš
         this.delegate = null;      // 'GPU' | 'CPU' — kde beží model ruky (na zobrazenie)
         this.preview = null;       // HandPreview (náhľad kamery s bodmi); null = bez kamery
+        this.previewVisible = true; // náhľad zobraziť (prepínač v GUI)
         this.gestures = null;      // GestureRecognizer (zapne sa po zatvorení About)
         this.recorder = null;      // FeatureRecorder (len vo vývojovom režime)
         this.features = null;      // príznaky posledného snímku s rukou (snapshotFeatures); null = bez ruky
@@ -59,6 +60,9 @@ export class HandInput {
         const event = this.gestures?.update(timestamp, this.tracker.state, this.features, this.motion) ?? null;
         // Text sa skladá v každom snímku (mení sa aj bez nového snímku kamery: odpočet merania,
         // zobrazenie výsledku castu); HandPreview mení DOM len pri zmene textu.
+        if (this.preview) {
+            this.preview.root.hidden = !this.previewVisible;
+        }
         this.preview?.showInfo([this.castLine(timestamp), ...this.featureLines()]);
         if (changed) {
             this.preview?.setState(this.tracker.state);

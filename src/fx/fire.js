@@ -257,6 +257,7 @@ export class FireFx {
         this.handVelocity = new THREE.Vector3(); // vyhladená rýchlosť ruky
         this.groundDebt = 0;
         this.smokeDebt = 0;
+        this.density = 1; // násobok počtu plameňov a dymu na zemi (preset kvality)
 
         // Jedno svetlo záblesku na celý efekt (nové svetlo = nový shader, drahé) — pri dopade sa presunie.
         this.flash = new THREE.PointLight(0xff7a2a, 0, 14, 2);
@@ -370,8 +371,8 @@ export class FireFx {
             this.smokeDebt = 0;
             return;
         }
-        this.groundDebt += Math.min(GROUND_RATE_MAX, count * GROUND_RATE_PER_CELL) * dt;
-        this.smokeDebt += Math.min(SMOKE_RATE_MAX, count * SMOKE_RATE_PER_CELL) * dt;
+        this.groundDebt += Math.min(GROUND_RATE_MAX, count * GROUND_RATE_PER_CELL) * this.density * dt;
+        this.smokeDebt += Math.min(SMOKE_RATE_MAX, count * SMOKE_RATE_PER_CELL) * this.density * dt;
         const p = new THREE.Vector3();
         while (this.groundDebt >= 1) {
             this.groundDebt -= 1;

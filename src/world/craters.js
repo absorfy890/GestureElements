@@ -31,6 +31,24 @@ export class Craters {
         this.heightmap = heightmap;
         this.state = groundState;
         this.hardness = hardness;
+        this.originalElevation = groundState.elevation.slice(); // pre reset (krátery sú trvalé)
+    }
+
+    /**
+     * Zahladí všetky krátery: výšky buniek, výškovej mapy aj vrcholov terénu ako na začiatku.
+     * Vstup/výstup: žiadny.
+     */
+    reset() {
+        const { state, heightmap, originalElevation } = this;
+        const pos = this.geometry.attributes.position;
+        for (let i = 0; i < originalElevation.length; i++) {
+            const y = originalElevation[i];
+            state.elevation[i] = y;
+            heightmap.heights[i] = y / MAX_HEIGHT;
+            pos.setY(i, y);
+        }
+        pos.needsUpdate = true;
+        this.geometry.computeVertexNormals();
     }
 
     /**
