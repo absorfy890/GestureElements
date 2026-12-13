@@ -3,12 +3,13 @@
  * Modul:    fx/fire.js — efekt ohňa
  * Autor:    Vladyslav Krykun
  * Dátum:    22.11.2026
- * Verzia:   0.2 (V1)
- * Popis:    Oheň z častíc (ParticleSystem) s vlastným shaderom: každá častica je jazyk plameňa
- *           (široký spodok, ostrá kývajúca sa špička), svietiace jadro (bloom), premultiplied miešanie so stropom jasu; jazyky smerujú proti pohybu zdroja;
- *           nad horiacou zemou riedky tmavý dym (fx/puffs.js).
- *           Efekt živlu (rozhranie v cast/projectiles.js): oheň v ruke počas zberu a mierenia,
- *           ohnivá guľa za letu, záblesk pri dopade; navyše plamene na horiacej zemi.
+ * Verzia:   0.3 (V3)
+ * Popis:    Oheň z častíc (ParticleSystem) s vlastnými shadermi. Jazyk plameňa: široký spodok,
+ *           ostrá kývajúca sa špička, svietiace jadro (bloom), premultiplied miešanie so stropom jasu;
+ *           špička mieri proti pohybu zdroja. Tri sústavy: plamene (na zemi stoja, jazyky narastú
+ *           a opadnú → zvíjajúci sa trs; v ruke), guľa (chvost presne dozadu) a iskry pri dopade.
+ *           Nad horiacou zemou riedky tmavý dym (fx/puffs.js).
+ *           Efekt živlu (rozhranie v cast/projectiles.js): oheň v ruke, guľa za letu, dopad.
  */
 import * as THREE from 'three';
 import { ADDITIVE_OUTPUT_GLSL } from '../world/sceneSetup.js';
@@ -16,7 +17,10 @@ import { ParticleSystem } from './particles.js';
 import { createPuffMaterial } from './puffs.js';
 import { rand, upToNormal } from './fxMath.js';
 
-const CAPACITY = 3000;  // najviac častíc ohňa naraz (neskôr podľa výkonového presetu)
+// Najviac častíc naraz (neskôr podľa výkonového presetu): plamene (zem + ruka), guľa, iskry.
+const FLAMES_CAPACITY = 2500;
+const BALL_CAPACITY = 600;
+const SPARKS_CAPACITY = 400;
 
 // Oheň v ruke: počet častíc za sekundu a veľkosť rastú so silou (intent.power 0..1).
 const HAND_RATE = { min: 30, max: 160 };   // častíc/s
@@ -27,20 +31,26 @@ const HAND_RADIUS = 0.05;                   // rozptyl miesta vzniku okolo kotvy
 const BALL_RATE = 240;    // častíc/s
 const BALL_SIZE = 0.45;   // pri sile 1
 const BALL_RADIUS = 0.12;
+const BALL_LIFE = { min: 0.1, max: 0.22 }; // krátko → chvost hneď po hode mieri dozadu
 
 // Krytie premultiplied miešania: 0 = čisto aditívne (rastie bez stropu), 1 = bežné „cez seba“.
 const COVER = '0.7';
 
 // Smer jazyka = „prúd vzduchu“ okolo plameňa: nahor (teplo stúpa) mínus rýchlosť zdroja · koeficient.
 // Guľa letí rýchlo (~18 jednotiek/s), ruka pomaly (kotva je 1,5 pred kamerou) → rôzne koeficienty.
-const BALL_FLOW = 0.15;
+const BALL_FLOW = 0.5;
 const HAND_FLOW = 1.2;
 const HAND_VELOCITY_SMOOTHING = 10; // 1/s, vyhladenie rýchlosti ruky medzi snímkami
 
-// Záblesk pri dopade: výbuch častíc + krátke bodové svetlo.
-const BURST_COUNT = 90;
-const BURST_SPEED = { min: 2, max: 6 };     // jednotky/s
-const BURST_SIZE = 0.6;
+// Dopad: iskry (padajú po oblúku), krátky výšľah plameňa od povrchu, bodové svetlo.
+// Iskier je tým viac a letia tým rýchlejšie, čím je zem tvrdšia (piesok ich takmer pohltí, skala odrazí).
+const SPARK_COUNT = { soft: 6, hard: 40 };
+const SPARK_SPEED = { min: 3, max: 8 };     // jednotky/s, na skale; na piesku × SOFT_SPARK_SPEED
+const SOFT_SPARK_SPEED = 0.6;
+const SPARK_SIZE = 0.35;
+const SPARK_LIFE = { min: 0.5, max: 1.1 };
+const FLARE_COUNT = 8;                      // jazyky výšľahu (stoja na mieste, mieria od povrchu)
+const FLARE_SIZE = { min: 0.9, max: 1.6 };
 const FLASH_INTENSITY = 120;                // PointLight (fyzikálne jednotky three.js — kandela)
 const FLASH_MS = 400;                       // ako dlho svetlo zhasína
 
@@ -48,7 +58,8 @@ const FLASH_MS = 400;                       // ako dlho svetlo zhasína
 // (veľký požiar nesmie zhodiť FPS — strop neskôr podľa výkonového presetu).
 const GROUND_RATE_PER_CELL = 5;   // častíc/s na horiacu bunku
 const GROUND_RATE_MAX = 700;      // častíc/s spolu
-const GROUND_SIZE = { min: 0.4, max: 0.8 };
+const GROUND_SIZE = { min: 0.5, max: 0.9 };
+const GROUND_LIFE = { min: 0.6, max: 1.2 }; // jazyk na mieste narastie a opadne
 // Dym nad horiacou zemou: riedky, pomaly stúpa.
 const SMOKE_CAPACITY = 600;
 const SMOKE_RATE_PER_CELL = 0.8;
@@ -56,33 +67,45 @@ const SMOKE_RATE_MAX = 90;
 const SMOKE_SIZE = { min: 0.6, max: 1.1 };
 const GROUND_JITTER = 0.15;       // rozptyl v rámci bunky (bunka ≈ 0,31 jednotky)
 
+// Smer vo svete → jednotkový smer na obrazovke (y nahor): rozdiel priemetov bodu a bodu posunutého
+// v smere; x · pomer strán → smer v pixeloch. Smer rovno ku kamere / od nej sa zrúti do bodu → nahor.
+const SCREEN_DIRECTION_GLSL = /* glsl */ `
+    vec2 screenDirection(vec4 mvPosition, vec3 dir) {
+        vec4 a = projectionMatrix * mvPosition;
+        vec4 b = projectionMatrix * (mvPosition + viewMatrix * vec4(dir * 0.1, 0.0));
+        vec2 screen = b.xy / b.w - a.xy / a.w;
+        screen.x *= projectionMatrix[1][1] / projectionMatrix[0][0];
+        return length(screen) > 1e-5 ? normalize(screen) : vec2(0.0, 1.0);
+    }
+`;
+
 const vertexShader = /* glsl */ `
     attribute float aSize;   // veľkosť častice (jednotky scény)
     attribute float aLife;   // 0 = práve vznikla, 1 = mŕtva
     attribute vec3 aDirection; // kam smeruje špička jazyka (svet), pri vzniku
     uniform float uPixelScale;
+    uniform float uCurl;     // ako veľmi sa starnúci jazyk stáča nahor (0 = vôbec)
+    uniform float uPulse;    // 0 = jazyk počas života rastie, 1 = narastie a opadne (plameň na mieste)
     varying float vLife;
     varying float vSeed;     // 0..1, iné pre každú časticu → každý jazyk sa kýve inak
     varying vec2 vDirection; // smer špičky na obrazovke (jednotkový, y nahor)
     #include <fog_pars_vertex>
+    ${SCREEN_DIRECTION_GLSL}
 
     void main() {
         vLife = aLife;
         vSeed = fract(sin(float(gl_VertexID) * 78.233) * 43758.5453);
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-        // Starnúci jazyk sa stáča nahor (teplo ho ťahá). Smer na obrazovke = rozdiel priemetov bodu
-        // a bodu posunutého v smere; x · pomer strán → smer v pixeloch.
-        vec3 dir = normalize(mix(aDirection, vec3(0.0, 1.0, 0.0), 0.7 * aLife) + vec3(0.0, 1e-4, 0.0));
-        vec4 tip = projectionMatrix * (mvPosition + modelViewMatrix * vec4(dir * 0.1, 0.0));
-        vec2 screen = tip.xy / tip.w - gl_Position.xy / gl_Position.w;
-        screen.x *= projectionMatrix[1][1] / projectionMatrix[0][0];
-        // Smer rovno ku kamere / od nej sa na obrazovke zrúti do bodu → vtedy nahor.
-        vDirection = length(screen) > 1e-5 ? normalize(screen) : vec2(0.0, 1.0);
-        #include <fog_vertex>
+        // Starnúci jazyk sa stáča nahor (teplo ho ťahá).
+        vec3 dir = normalize(mix(aDirection, vec3(0.0, 1.0, 0.0), uCurl * aLife) + vec3(0.0, 1e-4, 0.0));
         // Jazyk zaberá v štvorci bodu len stred → bod je väčší ako guľatá častica; počas života rastie.
-        float grow = mix(1.0, 1.7, aLife);
-        gl_PointSize = aLife >= 1.0 ? 0.0 : aSize * grow * uPixelScale / -mvPosition.z;
+        float grow = mix(mix(1.0, 1.7, aLife), 0.4 + 1.0 * sin(3.1416 * aLife), uPulse);
+        float size = aSize * grow;
+        // Spodok jazyka (nie stred štvorca) je v mieste častice → stred sa posunie v smere špičky.
+        vec4 mvPosition = modelViewMatrix * vec4(position + dir * 0.45 * size, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        vDirection = screenDirection(mvPosition, dir);
+        #include <fog_vertex>
+        gl_PointSize = aLife >= 1.0 ? 0.0 : size * uPixelScale / -mvPosition.z;
     }
 `;
 
@@ -112,7 +135,7 @@ const fragmentShader = /* glsl */ `
         vec3 color = mix(edge, vec3(1.0, 0.6, 0.2), core);
         color = mix(color, vec3(0.45, 0.04, 0.005), smoothstep(0.4, 1.0, vLife)); // dohorieva
         float glow = 1.0 + 0.8 * core * (1.0 - vLife);                  // jadro nad 1 → bloom
-        float alpha = 0.65 * shape * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
+        float alpha = 0.35 * shape * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
 
         // Premultiplied miešanie: obraz = farba · alpha + pozadie · (1 − alpha · k). Jazyk čiastočne
         // zakryje, čo je pod ním → veľa jazykov cez seba sa nasýti, namiesto aby rástlo do bielej.
@@ -122,12 +145,16 @@ const fragmentShader = /* glsl */ `
 `;
 
 /**
- * Materiál ohňa (vlastný shader).
- * Vstup: žiadny. Výstup: THREE.ShaderMaterial.
+ * Materiál jazykov plameňa (vlastný shader).
+ * Vstup: curl — stáčanie starnúceho jazyka nahor (0..1), pulse — 0 = jazyk rastie, 1 = narastie a opadne.
+ * Výstup: THREE.ShaderMaterial.
  */
-function createFireMaterial() {
+function createFireMaterial(curl, pulse) {
     return new THREE.ShaderMaterial({
-        uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 }, uTime: { value: 0 } },
+        uniforms: {
+            ...THREE.UniformsLib.fog,
+            uPixelScale: { value: 1 }, uTime: { value: 0 }, uCurl: { value: curl }, uPulse: { value: pulse },
+        },
         vertexShader,
         fragmentShader,
         transparent: true,
@@ -136,6 +163,68 @@ function createFireMaterial() {
         blending: THREE.CustomBlending,  // premultiplied: zdroj · 1 + cieľ · (1 − alpha zdroja)
         blendSrc: THREE.OneFactor,
         blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+}
+
+// Iskra: bodka natiahnutá v smere pohybu (čím rýchlejšia, tým dlhšia), farba podľa teploty —
+// bielo-žltá (jas nad 1 → bloom) chladne do červenej. Aditívne: iskier je málo, nezlejú sa.
+const sparkVertexShader = /* glsl */ `
+    attribute float aSize;
+    attribute float aLife;
+    attribute vec3 aVelocity;
+    uniform float uPixelScale;
+    varying float vLife;
+    varying vec2 vDirection;
+    varying float vStretch;  // 0 = guľatá bodka, 1 = dlhá čiarka
+    #include <fog_pars_vertex>
+    ${SCREEN_DIRECTION_GLSL}
+
+    void main() {
+        vLife = aLife;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+        vDirection = screenDirection(mvPosition, aVelocity + vec3(0.0, 1e-4, 0.0));
+        vStretch = clamp(length(aVelocity) / 6.0, 0.0, 1.0);
+        gl_PointSize = aLife >= 1.0 ? 0.0 : aSize * uPixelScale / -mvPosition.z;
+    }
+`;
+
+const sparkFragmentShader = /* glsl */ `
+    varying float vLife;
+    varying vec2 vDirection;
+    varying float vStretch;
+    #include <fog_pars_fragment>
+
+    void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        q.y = -q.y;
+        float along = dot(q, vDirection);
+        float across = dot(q, vec2(vDirection.y, -vDirection.x));
+        float halfLength = mix(0.06, 0.45, vStretch);
+        float d = length(vec2(along / halfLength, across / 0.06)); // elipsa: 1 = okraj
+        float shape = 1.0 - smoothstep(0.5, 1.0, d);
+        vec3 hot = vec3(1.0, 0.85, 0.5) * 2.5;
+        vec3 color = mix(hot, vec3(0.9, 0.15, 0.02), smoothstep(0.0, 0.7, vLife));
+        float alpha = shape * (1.0 - smoothstep(0.6, 1.0, vLife));
+        gl_FragColor = vec4(color * alpha, alpha);
+        ${ADDITIVE_OUTPUT_GLSL}
+    }
+`;
+
+/**
+ * Materiál iskier (vlastný shader, aditívne miešanie).
+ * Vstup: žiadny. Výstup: THREE.ShaderMaterial.
+ */
+function createSparkMaterial() {
+    return new THREE.ShaderMaterial({
+        uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 } },
+        vertexShader: sparkVertexShader,
+        fragmentShader: sparkFragmentShader,
+        transparent: true,
+        fog: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
     });
 }
 
@@ -156,7 +245,11 @@ export class FireFx {
     constructor(scene, groundState) {
         this.element = 'fire';
         this.groundState = groundState;
-        this.particles = new ParticleSystem(scene, createFireMaterial(), CAPACITY, { buoyancy: 1.5, drag: 2 });
+        // Plamene na zemi a v ruke: stoja (zem) alebo pomaly stúpajú (ruka), jazyk narastie a opadne.
+        this.flames = new ParticleSystem(scene, createFireMaterial(0.7, 1), FLAMES_CAPACITY);
+        // Guľa a výšľah pri dopade: jazyky sa nestáčajú → chvost mieri presne dozadu.
+        this.ball = new ParticleSystem(scene, createFireMaterial(0, 0), BALL_CAPACITY, { buoyancy: 1.5, drag: 2 });
+        this.sparks = new ParticleSystem(scene, createSparkMaterial(), SPARKS_CAPACITY, { buoyancy: -9.8, drag: 0.5 });
         this.smoke = new ParticleSystem(scene, createPuffMaterial(0x3a3633, 0.42, 3.5), SMOKE_CAPACITY,
             { buoyancy: 0.4, drag: 0.4 });
         this.handDebt = 0; // „dlh“ častíc z minulých snímok (rate · dt nie je celé číslo)
@@ -193,24 +286,34 @@ export class FireFx {
             ball.debt -= 1;
             p.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(BALL_RADIUS).add(position);
             const v = { x: rand(-0.3, 0.3), y: rand(0, 0.5), z: rand(-0.3, 0.3) };
-            this.particles.emit(p, v, rand(0.15, 0.35), size * rand(0.7, 1.2), flow);
+            this.ball.emit(p, v, rand(BALL_LIFE.min, BALL_LIFE.max), size * rand(0.7, 1.2), flow);
         }
     }
 
     /**
-     * Záblesk pri dopade: častice na všetky strany od povrchu a krátke svetlo.
+     * Dopad: iskry od povrchu (počet a rýchlosť podľa tvrdosti zeme), výšľah plameňa, krátke svetlo.
      * Vstup: ball — objekt z launch, point — THREE.Vector3 miesto dopadu, normal — THREE.Vector3
-     *        normála terénu v mieste dopadu. Výstup: žiadny.
+     *        normála terénu v mieste dopadu, hardness — tvrdosť zeme 0..1. Výstup: žiadny.
      */
-    impact(ball, point, normal) {
+    impact(ball, point, normal, hardness) {
         const { power } = ball;
+        const { lerp } = THREE.MathUtils;
+        const sparkCount = Math.round(lerp(SPARK_COUNT.soft, SPARK_COUNT.hard, hardness));
+        const sparkSpeed = lerp(SOFT_SPARK_SPEED, 1, hardness) * (0.5 + 0.5 * power);
         // Náhodný smer v pologuli nad povrchom (os y pologule sa natočí do smeru normály).
         const toSurface = upToNormal(normal);
         const dir = new THREE.Vector3();
-        for (let i = 0; i < BURST_COUNT; i++) {
-            dir.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().applyQuaternion(toSurface)
-                .multiplyScalar(rand(BURST_SPEED.min, BURST_SPEED.max) * (0.5 + 0.5 * power));
-            this.particles.emit(point, dir, rand(0.4, 0.9), BURST_SIZE * rand(0.6, 1.3), dir); // jazyk von
+        for (let i = 0; i < sparkCount; i++) {
+            dir.set(rand(-1, 1), rand(0.3, 1), rand(-1, 1)).normalize().applyQuaternion(toSurface)
+                .multiplyScalar(rand(SPARK_SPEED.min, SPARK_SPEED.max) * sparkSpeed);
+            this.sparks.emit(point, dir, rand(SPARK_LIFE.min, SPARK_LIFE.max), SPARK_SIZE * rand(0.6, 1.3));
+        }
+        // Výšľah: jazyky stoja v mieste dopadu a mieria od povrchu (mierne rozptýlené).
+        const still = { x: 0, y: 0, z: 0 };
+        for (let i = 0; i < FLARE_COUNT; i++) {
+            dir.set(rand(-0.4, 0.4), 1, rand(-0.4, 0.4)).normalize().applyQuaternion(toSurface);
+            const size = rand(FLARE_SIZE.min, FLARE_SIZE.max) * (0.6 + 0.4 * power);
+            this.ball.emit(point, still, rand(0.15, 0.3), size, dir);
         }
         this.flash.position.copy(point).add(normal); // svetlo kúsok nad povrchom → osvetlí okolie, nie len bod
         this.flashLeft = FLASH_MS / 1000;
@@ -232,7 +335,7 @@ export class FireFx {
             this.handDebt -= 1;
             p.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(HAND_RADIUS).add(anchor);
             const v = { x: rand(-0.08, 0.08), y: rand(0.2, 0.45), z: rand(-0.08, 0.08) }; // plameň stúpa
-            this.particles.emit(p, v, rand(0.35, 0.7), size * rand(0.7, 1.3), flow);
+            this.flames.emit(p, v, rand(0.35, 0.7), size * rand(0.7, 1.3), flow);
         }
     }
 
@@ -273,9 +376,9 @@ export class FireFx {
         while (this.groundDebt >= 1) {
             this.groundDebt -= 1;
             state.pointInCell(state.burning[Math.floor(Math.random() * count)], GROUND_JITTER, p);
-            p.y += 0.05;
-            const v = { x: rand(-0.15, 0.15), y: rand(0.6, 1.4), z: rand(-0.15, 0.15) };
-            this.particles.emit(p, v, rand(0.5, 1.0), rand(GROUND_SIZE.min, GROUND_SIZE.max));
+            p.y += 0.02;
+            const v = { x: 0, y: rand(0, 0.15), z: 0 }; // jazyk stojí, len trochu „olizuje“ nahor
+            this.flames.emit(p, v, rand(GROUND_LIFE.min, GROUND_LIFE.max), rand(GROUND_SIZE.min, GROUND_SIZE.max));
         }
         while (this.smokeDebt >= 1) {
             this.smokeDebt -= 1;
@@ -292,8 +395,11 @@ export class FireFx {
      */
     update(dt, camera, viewportHeight) {
         this.emitGroundFlames(dt);
-        this.particles.points.material.uniforms.uTime.value += dt;
-        this.particles.update(dt, camera, viewportHeight);
+        for (const system of [this.flames, this.ball]) {
+            system.points.material.uniforms.uTime.value += dt;
+            system.update(dt, camera, viewportHeight);
+        }
+        this.sparks.update(dt, camera, viewportHeight);
         this.smoke.update(dt, camera, viewportHeight);
         // Záblesk zhasína kvadraticky (rýchly začiatok, mäkký koniec).
         this.flashLeft = Math.max(0, this.flashLeft - dt);

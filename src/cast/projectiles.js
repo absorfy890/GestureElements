@@ -14,7 +14,7 @@
  *   hideInHand()                     — necastuje sa tento živel
  *   launch(power) → ball             — začiatok letu; ball = údaje efektu o tejto guli
  *   fly(ball, position, velocity, dt)— guľa za letu (každý snímok)
- *   impact(ball, point, normal)      — dopad gule na zem
+ *   impact(ball, point, normal, hardness) — dopad gule na zem (tvrdosť zeme 0..1)
  *   update(dt, camera, viewportHeight) — krok efektu (častice, animácie)
  */
 import * as THREE from 'three';
@@ -82,7 +82,7 @@ export class Projectiles {
     hit(p, fx) {
         const { x, z } = p.impact;
         normalAt(this.heightAt, x, z, this.normal);
-        fx.impact(p.ball, p.impact, this.normal);
+        fx.impact(p.ball, p.impact, this.normal, this.craters.hardnessAt(x, z));
         const puddle = this.groundState.valueAt('water', x, z);
         if (puddle > 0) {
             this.effects.water.puddleSplash(p.impact, this.normal, puddle);

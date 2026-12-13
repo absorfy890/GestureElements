@@ -38,6 +38,15 @@ export class Craters {
      * Vstup: element — živel, x, z — miesto dopadu (svet), power — sila 0..1.
      * Výstup: tvrdosť zeme v strede dopadu 0..1 (pre úlomky), alebo null, ak sa nekopalo.
      */
+    /**
+     * Tvrdosť zeme v bode (piesok 0 … skala 1); mimo terénu ako skala.
+     * Vstup: x, z — súradnice sveta. Výstup: číslo 0..1.
+     */
+    hardnessAt(x, z) {
+        const i = this.state.cellAt(x, z);
+        return i < 0 ? 1 : this.hardness[i];
+    }
+
     dig(element, x, z, power) {
         const depthMax = DEPTH[element];
         if (!depthMax) {
@@ -45,8 +54,7 @@ export class Craters {
         }
         const { state, heightmap, hardness } = this;
         const { col, row } = state.toGrid(x, z);
-        const center = state.cellAt(x, z);
-        const soil = center < 0 ? 1 : hardness[center];
+        const soil = this.hardnessAt(x, z);
         const depth = depthMax * power * (1 - HARD_SHALLOW * soil);
         const outer = RADIUS * (1 + RIM_WIDTH);
         const cell = state.cellSize;
