@@ -9,6 +9,7 @@
  *           miešanie — para zakrýva, nesvieti.
  */
 import * as THREE from 'three';
+import { EFFECT_OUTPUT_GLSL } from '../world/sceneSetup.js';
 import { ParticleSystem } from './particles.js';
 import { rand } from './fxMath.js';
 
@@ -25,6 +26,7 @@ const vertexShader = /* glsl */ `
     uniform float uPixelScale;
     varying float vLife;
     varying float vDensity;
+    #include <fog_pars_vertex>
 
     void main() {
         vLife = aLife;
@@ -32,6 +34,7 @@ const vertexShader = /* glsl */ `
         vDensity = mix(0.2, 0.8, fract(sin(float(gl_VertexID) * 12.9898) * 43758.5453));
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
         float grow = mix(0.6, 2.6, aLife); // chumáč sa rozťahuje
         gl_PointSize = aLife >= 1.0 ? 0.0 : aSize * grow * uPixelScale / -mvPosition.z;
     }
@@ -40,6 +43,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
     varying float vLife;
     varying float vDensity;
+    #include <fog_pars_fragment>
 
     void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
@@ -47,6 +51,7 @@ const fragmentShader = /* glsl */ `
         // Nábeh, potom pomalé rozplynutie.
         float alpha = 0.32 * vDensity * disc * smoothstep(0.0, 0.12, vLife) * pow(1.0 - vLife, 1.5);
         gl_FragColor = vec4(vec3(0.93, 0.95, 0.97), alpha);
+        ${EFFECT_OUTPUT_GLSL}
     }
 `;
 
@@ -58,10 +63,11 @@ export class SteamFx {
     constructor(scene, groundState) {
         this.state = groundState;
         const material = new THREE.ShaderMaterial({
-            uniforms: { uPixelScale: { value: 1 } },
+            uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 } },
             vertexShader,
             fragmentShader,
             transparent: true,
+            fog: true,
             depthWrite: false,
         });
         this.particles = new ParticleSystem(scene, material, CAPACITY, { buoyancy: 1.0, drag: 1.2 });

@@ -14,6 +14,7 @@
  *           navyše špliech z kaluže pri dopade akéhokoľvek kúzla (puddleSplash).
  */
 import * as THREE from 'three';
+import { EFFECT_OUTPUT_GLSL } from '../world/sceneSetup.js';
 import { ParticleSystem } from './particles.js';
 import { waterShadeGLSL } from './waterShading.js';
 import { rand, upToNormal } from './fxMath.js';
@@ -70,6 +71,7 @@ const ballVertexShader = /* glsl */ `
     uniform float uTail;    // 0 = guľa (v ruke), > 0 = slza (za letu)
     varying vec3 vNormal;   // normála vo svete
     varying vec3 vWorld;    // poloha vo svete (smer ku kamere)
+    #include <fog_pars_vertex>
 
     void main() {
         vec3 p = position;  // jednotková sféra (veľkosť dáva mesh.scale)
@@ -88,7 +90,9 @@ const ballVertexShader = /* glsl */ `
         vec4 world = modelMatrix * vec4(p, 1.0);
         vWorld = world.xyz;
         vNormal = normalize(mat3(modelMatrix) * n);
-        gl_Position = projectionMatrix * viewMatrix * world;
+        vec4 mvPosition = viewMatrix * world;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
     }
 `;
 
@@ -100,6 +104,7 @@ const ballFragmentShader = /* glsl */ `
     uniform float uThickness;   // hrúbka vody v strede gule (jednotky scény)
     varying vec3 vNormal;
     varying vec3 vWorld;
+    #include <fog_pars_fragment>
 
     ${waterShadeGLSL}
 
@@ -108,6 +113,7 @@ const ballFragmentShader = /* glsl */ `
         vec3 v = normalize(cameraPosition - vWorld);
         vec4 c = waterShade(uThickness * max(dot(n, v), 0.0), n, v, uSunDir, uSky);
         gl_FragColor = vec4(c.rgb, max(c.a, 0.25)); // malá guľa: aspoň trochu viditeľná aj v strede
+        ${EFFECT_OUTPUT_GLSL}
     }
 `;
 
@@ -125,12 +131,14 @@ const dropVertexShader = /* glsl */ `
     varying vec2 vDir;          // smer pohybu na obrazovke (y nahor), jednotkový
     varying float vHead;        // polomer kvapky ako podiel veľkosti bodu
     varying float vLen;         // dĺžka stopy ako podiel veľkosti bodu
+    #include <fog_pars_vertex>
 
     void main() {
         vLife = aLife;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         vec4 clip = projectionMatrix * mvPosition;
         gl_Position = clip;
+        #include <fog_vertex>
         vec4 tailClip = projectionMatrix * modelViewMatrix * vec4(position - aVelocity * uStreakTime, 1.0);
         // NDC (−1..1) → px: rozdiel hlavy a chvosta na obrazovke.
         vec2 delta = (clip.xy / clip.w - tailClip.xy / tailClip.w) * 0.5 * uViewport;
@@ -151,6 +159,7 @@ const dropFragmentShader = /* glsl */ `
     varying vec2 vDir;
     varying float vHead;
     varying float vLen;
+    #include <fog_pars_fragment>
 
     void main() {
         vec2 q = gl_PointCoord - 0.5;
@@ -165,6 +174,7 @@ const dropFragmentShader = /* glsl */ `
         vec3 color = mix(vec3(0.75, 0.92, 1.0), vec3(0.2, 0.5, 0.85), d);
         float alpha = 0.5 * shape * mix(0.35, 1.0, t) * (1.0 - smoothstep(0.6, 1.0, vLife));
         gl_FragColor = vec4(color, alpha);
+        ${EFFECT_OUTPUT_GLSL}
     }
 `;
 
@@ -200,6 +210,7 @@ export class WaterFx {
         this.skyColor = skyColor.clone();
         const drops = new THREE.ShaderMaterial({
             uniforms: {
+                ...THREE.UniformsLib.fog,
                 uPixelScale: { value: 1 },
                 uViewport: { value: new THREE.Vector2(1, 1) },
                 uStreakTime: { value: STREAK_TIME },
@@ -208,6 +219,7 @@ export class WaterFx {
             vertexShader: dropVertexShader,
             fragmentShader: dropFragmentShader,
             transparent: true,
+            fog: true,
             depthWrite: false,
         });
         this.particles = new ParticleSystem(scene, drops, CAPACITY, { buoyancy: GRAVITY, drag: 0.3 });
@@ -235,6 +247,7 @@ export class WaterFx {
     createBallMaterial(tail) {
         return new THREE.ShaderMaterial({
             uniforms: {
+                ...THREE.UniformsLib.fog,
                 uTime: this.time,
                 uWobble: { value: WOBBLE },
                 uTail: { value: tail },
@@ -245,6 +258,7 @@ export class WaterFx {
             vertexShader: ballVertexShader,
             fragmentShader: ballFragmentShader,
             transparent: true,
+            fog: true,
         });
     }
 

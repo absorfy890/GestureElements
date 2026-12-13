@@ -10,6 +10,7 @@
  *           ohnivá guľa za letu, záblesk pri dopade; navyše plamene na horiacej zemi.
  */
 import * as THREE from 'three';
+import { ADDITIVE_OUTPUT_GLSL } from '../world/sceneSetup.js';
 import { ParticleSystem } from './particles.js';
 import { rand, upToNormal } from './fxMath.js';
 
@@ -44,11 +45,13 @@ const vertexShader = /* glsl */ `
     attribute float aLife;   // 0 = práve vznikla, 1 = mŕtva
     uniform float uPixelScale;
     varying float vLife;
+    #include <fog_pars_vertex>
 
     void main() {
         vLife = aLife;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
         // Plameň počas života trochu narastie; mŕtva častica má veľkosť 0 (nekreslí sa).
         float grow = mix(0.7, 1.4, aLife);
         gl_PointSize = aLife >= 1.0 ? 0.0 : aSize * grow * uPixelScale / -mvPosition.z;
@@ -57,6 +60,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
     varying float vLife;
+    #include <fog_pars_fragment>
 
     void main() {
         // gl_PointCoord: poloha v rámci štvorca bodu 0..1 → vzdialenosť od stredu 0..1.
@@ -73,6 +77,7 @@ const fragmentShader = /* glsl */ `
 
         // Aditívne miešanie: výsledok sa pripočíta k obrazu → viac častíc = jasnejšie.
         gl_FragColor = vec4(color * alpha, alpha);
+        ${ADDITIVE_OUTPUT_GLSL}
     }
 `;
 
@@ -82,10 +87,11 @@ const fragmentShader = /* glsl */ `
  */
 function createFireMaterial() {
     return new THREE.ShaderMaterial({
-        uniforms: { uPixelScale: { value: 1 } },
+        uniforms: { ...THREE.UniformsLib.fog, uPixelScale: { value: 1 } },
         vertexShader,
         fragmentShader,
         transparent: true,
+        fog: true,
         depthWrite: false,               // častice sa navzájom nezakrývajú štvorcami
         blending: THREE.AdditiveBlending,
     });

@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createRenderer, createCamera, createScene, SKY_COLOR, SUN_POSITION } from './world/sceneSetup.js';
+import { createRenderer, createCamera, createScene, createComposer, SKY_COLOR, SUN_POSITION } from './world/sceneSetup.js';
 import {
     createGround, createHeightSampler, normalAt, groundFuel, groundElevation, groundAbsorbency,
     GROUND_SIZE, groundHardness, flatHeightmap,
@@ -42,6 +42,7 @@ export class App {
         this.renderer = createRenderer();
         this.camera = createCamera(window.innerWidth / window.innerHeight);
         this.scene = createScene();
+        ({ composer: this.composer, bloom: this.bloom } = createComposer(this.renderer, this.scene, this.camera));
         this.ground = createGround(heightmap);   // zem: dopadajú na ňu živly
         this.scene.add(this.ground);
         this.heightAt = createHeightSampler(heightmap); // (x, z) → výška zeme (balistika, bunky)
@@ -86,7 +87,7 @@ export class App {
         this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
         this.controls.target.set(0, 0, 0);
         this.controls.enableDamping = true;
-        this.controls.maxPolarAngle = Math.PI * 0.49;
+        this.controls.maxPolarAngle = Math.PI * 0.69;
         this.controls.update();
 
         this.onResize = this.onResize.bind(this);
@@ -121,7 +122,7 @@ export class App {
         this.groundState.update(dt);
         this.groundView.update();
         this.waterSurface.update(dt);
-        this.renderer.render(this.scene, this.camera);
+        this.composer.render(dt);
 
         this.renderMeter.tick(timestamp);
         this.updatePerf();
@@ -216,5 +217,6 @@ export class App {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
     }
 }

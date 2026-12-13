@@ -392,4 +392,12 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   stav zeme); študent dostal vysvetlenie ku každej (stav vs. fáza automatu, zrkadlenie, NDC/unproject,
   normalAt, častice, shader ohňa, GroundState/GroundView, kúdol). Kód projektu sa nemenil. Kolóda
   prebudovaná; pred importom treba mať v Anki zálohu — „Update notes“ prepíše aj pole Anotacia (vymaže ho).
-
+- **Vzhľad (13.12.):** obloha = kupola (SphereGeometry, BackSide, vlastný shader): horizont → zenit
+  `smoothstep(0, 0,55, smer.y)` (pôvodne `pow(y, 0,45)` → ostrá hrana na obzore), slnko v smere
+  `SUN_POSITION` (kotúč s jasom 2 + žiara) → zhoduje sa so svetlom a tieňmi. Hmla `THREE.Fog`
+  farby horizontu (28 → 95). Vlastné shadery hmlu podporujú cez chunky `fog_pars_*`, `fog_vertex`,
+  `fog_fragment` + `UniformsLib.fog`, `fog: true`; aditívny oheň hmla len stlmí (nepripočíta farbu).
+  Bloom: `EffectComposer` → `RenderPass` → `UnrealBloomPass` (sila 0,7, polomer 0,45, prah 0,95)
+  → `OutputPass`. Scéna sa kreslí do lineárneho HDR bufferu → farby efektov písané ako sRGB treba
+  previesť `sRGBTransferEOTF` (inak vyblednú); záporné zložky najprv orezať (pow → NaN a bloom NaN
+  rozmazal po celej obrazovke — modrý obraz). Cena: ~0,9 ms/snímku (bez bloomu 0,6, bez composera 0,4).

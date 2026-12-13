@@ -11,6 +11,7 @@
  *           je vidno a bežia po nej svetlé pásiky v smere prúdu. Farba = waterShade (ako guľa vody).
  */
 import * as THREE from 'three';
+import { EFFECT_OUTPUT_GLSL } from './sceneSetup.js';
 import { WaterWaves } from './waterWaves.js';
 import { waterShadeGLSL } from '../fx/waterShading.js';
 
@@ -31,6 +32,7 @@ const vertexShader = /* glsl */ `
     varying vec2 vFlow;
     varying vec2 vSlope;
     varying vec3 vWorld;
+    #include <fog_pars_vertex>
 
     void main() {
         vDepth = aDepth;
@@ -38,11 +40,14 @@ const vertexShader = /* glsl */ `
         vSlope = aSlope;
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
-        gl_Position = projectionMatrix * viewMatrix * world;
+        vec4 mvPosition = viewMatrix * world;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
     }
 `;
 
 const fragmentShader = /* glsl */ `
+    #include <fog_pars_fragment>
     uniform float uTime;
     uniform vec3 uSunDir;
     uniform vec3 uSky;
@@ -84,6 +89,7 @@ const fragmentShader = /* glsl */ `
             c.a = max(c.a, stream * (0.15 + 0.12 * streak));
         }
         gl_FragColor = vec4(c.rgb, c.a * visible);
+        ${EFFECT_OUTPUT_GLSL}
     }
 `;
 
@@ -114,6 +120,7 @@ export class WaterSurface {
 
         this.material = new THREE.ShaderMaterial({
             uniforms: {
+                ...THREE.UniformsLib.fog, // hmla scény (three.js ich plní sám, keď fog: true)
                 uTime: { value: 0 },
                 uSunDir: { value: sunPosition.clone().normalize() },
                 uSky: { value: skyColor.clone() },
@@ -121,6 +128,7 @@ export class WaterSurface {
             vertexShader,
             fragmentShader,
             transparent: true,
+            fog: true,
             depthWrite: false, // priehľadná → nezakrýva častice a kvapky za sebou
         });
         this.mesh = new THREE.Mesh(geometry, this.material);
