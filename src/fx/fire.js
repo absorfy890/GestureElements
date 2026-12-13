@@ -296,8 +296,8 @@ export class FireFx {
      */
     fly(ball, position, velocity, dt) {
         ball.debt += BALL_RATE * dt;
-        const size = BALL_SIZE * powerScale(ball.power, BALL_SIZE_BY_POWER.atZero, BALL_SIZE_BY_POWER.atOne);
-        const life = powerScale(ball.power, BALL_LIFE_BY_POWER.atZero, BALL_LIFE_BY_POWER.atOne);
+        const size = BALL_SIZE * powerScale(ball.power, BALL_SIZE_BY_POWER);
+        const life = powerScale(ball.power, BALL_LIFE_BY_POWER);
         const flow = flowDirection(velocity, BALL_FLOW, new THREE.Vector3());
         const p = new THREE.Vector3();
         while (ball.debt >= 1) {
@@ -317,7 +317,7 @@ export class FireFx {
         const { power } = ball;
         const { lerp } = THREE.MathUtils;
         const sparkCount = Math.round(lerp(SPARK_COUNT.soft, SPARK_COUNT.hard, hardness));
-        const strength = powerScale(power, IMPACT_BY_POWER.atZero, IMPACT_BY_POWER.atOne);
+        const strength = powerScale(power, IMPACT_BY_POWER);
         const sparkSpeed = lerp(SOFT_SPARK_SPEED, 1, hardness) * strength;
         // Náhodný smer v pologuli nad povrchom (os y pologule sa natočí do smeru normály).
         const toSurface = upToNormal(normal);

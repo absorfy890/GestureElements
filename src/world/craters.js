@@ -71,7 +71,7 @@ export class Craters {
      */
     dig(element, x, z, power, damping = 1) {
         const rule = CRATER[element];
-        const factor = rule ? powerScale(power, rule.depthByPower.atZero, rule.depthByPower.atOne) * damping : 0;
+        const factor = rule ? powerScale(power, rule.depthByPower) * damping : 0;
         if (factor <= 0) {
             return null;
         }

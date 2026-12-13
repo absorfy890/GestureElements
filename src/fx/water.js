@@ -185,7 +185,7 @@ const dropFragmentShader = /* glsl */ `
  * Vstup: power — sila 0..1. Výstup: polomer (jednotky scény).
  */
 function ballRadius(power) {
-    return BALL_RADIUS * powerScale(power, SIZE_BY_POWER.atZero, SIZE_BY_POWER.atOne);
+    return BALL_RADIUS * powerScale(power, SIZE_BY_POWER);
 }
 
 /**
@@ -404,7 +404,7 @@ export class WaterFx {
                 s.life = Math.min(s.life, s.age + SPRAY_FADE);
             }
         }
-        const strength = powerScale(ball.power, SPLASH_BY_POWER.atZero, SPLASH_BY_POWER.atOne);
+        const strength = powerScale(ball.power, SPLASH_BY_POWER);
         this.emitSplash(point, normal, Math.round(SPLASH_COUNT * 0.8 * strength), strength);
     }
 

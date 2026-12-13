@@ -216,8 +216,8 @@ export class GroundState {
     hit(element, x, z, power = 0.5) {
         const rule = HIT[element];
         if (rule) {
-            const amount = powerScale(power, rule.amountByPower.atZero, rule.amountByPower.atOne);
-            const radius = rule.radius * powerScale(power, rule.radiusByPower.atZero, rule.radiusByPower.atOne);
+            const amount = powerScale(power, rule.amountByPower);
+            const radius = rule.radius * powerScale(power, rule.radiusByPower);
             this.splashWater(x, z, radius, SPLASH_PUSH * Math.min(1, amount));
             this.addAround(this[rule.field], x, z, radius, rule.amount * amount);
         }

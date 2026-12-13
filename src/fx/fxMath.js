@@ -22,9 +22,9 @@ export function rand(a, b) {
 /**
  * Násobok podľa sily kúzla: sila 0,5 (predvolená) = 1 → stredná sila vyzerá ako doteraz;
  * k sile 0 lineárne do atZero, k sile 1 do atOne.
- * Vstup: power — sila 0..1, atZero, atOne — násobok pri sile 0 a 1. Výstup: číslo.
+ * Vstup: power — sila 0..1, range — { atZero, atOne } násobok pri sile 0 a 1. Výstup: číslo.
  */
-export function powerScale(power, atZero, atOne) {
+export function powerScale(power, { atZero, atOne }) {
     return power < 0.5
         ? THREE.MathUtils.lerp(atZero, 1, power * 2)
         : THREE.MathUtils.lerp(1, atOne, power * 2 - 1);

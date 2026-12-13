@@ -87,11 +87,16 @@ najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý ve
   zapíše do „Podklady pre dokumentáciu“ nižšie 3–5 riadkov (čo, kľúčové konštanty, prečo);
   študent ich nekontroluje. V Deň 5 sa z nich naraz napíšu obe príručky (trpný rod, aj prepis
   starších častí v 1. os. mn. č.).
-  Otvorené pripomienky (11.12.): presnejšie názvy (napr. `handMaterial` → materiál gule v ruke,
-  `tailVolume` → vracia pomer objemov); vetvenie „oheň / voda“ v app.js nahradiť efektmi živlov
-  so spoločným rozhraním (ako gestá).
-- **Deň 5 (po 14.):** záverečná kontrola kódu (Pokyny), dokumentácia → 3 PDF (používateľská, systémová, zdrojové
-  texty; titulná strana, diagramy, snímky), zip, test u kamaráta, scenár ukážky + plán B myšou.
+  Pripomienky z 11.12. (presnejšie názvy, efekty živlov so spoločným rozhraním) sú vyriešené.
+- **Deň 4 (ne 13.) ✅ hotovo:** vzhľad (obloha, hmla, bloom), správanie ohňa (jazyky proti pohybu,
+  plamene na zemi stoja, iskry), GUI (lil-gui), dve ruky (castuje jedna), sila zo štipky druhej ruky
+  / kolieska myši, sila vo vzhľade (oheň do modra, voda väčšia guľa); refaktoring (`powerScale(power,
+  range)`, `pinchPower`, spoločný pásik v náhľade). **Zrušené (rozhodnutie študenta 13.12.):**
+  mierenie natočením päste/dlane (z jednej kamery nestabilné, skákalo → ostáva mierenie polohou
+  ruky), prúd vody a kopanie vodou (zjednodušené na veľkosť gule), stromy (nebudú — nedostatok času).
+- **Deň 5 (po 14.):** dokumentácia → 3 PDF + aktualizácia kolódy Anki `TUKE::PG::Zadanie` (nové
+  časti, problémové miesta, staré karty podľa súčasného kódu); záverečná kontrola kódu (Pokyny); PDF: používateľská,
+  systémová, zdrojové texty (titulná strana, diagramy, snímky); zip, test u kamaráta, scenár ukážky + plán B myšou.
 
 ### Podklady pre dokumentáciu (surové poznámky, píše Claude)
 Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tabuľka modulov, poradie volaní).

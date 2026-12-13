@@ -92,7 +92,7 @@ export class Projectiles {
         const damping = Math.max(0, 1 - puddle / CRATER_MAX_PUDDLE);
         const soil = damping > 0 ? this.craters.dig(p.element, x, z, p.power, damping) : null;
         this.groundState.hit(p.element, x, z, p.power);
-        const strength = powerScale(p.power, STRENGTH_BY_POWER.atZero, STRENGTH_BY_POWER.atOne);
+        const strength = powerScale(p.power, STRENGTH_BY_POWER);
         if (soil !== null && puddle < DEBRIS_MAX_PUDDLE) {
             // Úlomky nesú teplo zeme po dopade a zotrvačnosť gule (rýchlosť v čase dopadu).
             const heat = this.groundState.valueAt('heat', x, z);

@@ -27,12 +27,28 @@ const POWER_SMOOTHING = 8; // 1/s — sila sa k štipke približuje plynulo (bod
 
 /** Údaje jednej ruky (rovnaký index ako HandTracker.hands): príznaky, história, gestá. */
 /**
+ * Štipka → sila: pod PINCH.closed = 0, nad PINCH.open = 1, medzi lineárne.
+ * Vstup: pinch — pomer štipky (pinchRatio). Výstup: 0..1.
+ */
+function pinchPower(pinch) {
+    return Math.min(1, Math.max(0, (pinch - PINCH.closed) / (PINCH.open - PINCH.closed)));
+}
+
+/**
+ * Pásik z 5 dielikov, napr. „███░░“.
+ * Vstup: value — 0..1. Výstup: reťazec.
+ */
+function bar(value) {
+    const filled = Math.round(value * 5);
+    return `${'█'.repeat(filled)}${'░'.repeat(5 - filled)}`;
+}
+
+/**
  * Sila ako pásik a číslo, napr. „███░░ 0.62“.
  * Vstup: power — 0..1. Výstup: reťazec.
  */
 export function powerBar(power) {
-    const bars = Math.round(power * 5);
-    return `${'█'.repeat(bars)}${'░'.repeat(5 - bars)} ${power.toFixed(2)}`;
+    return `${bar(power)} ${power.toFixed(2)}`;
 }
 
 class HandSlot {
@@ -166,7 +182,7 @@ export class HandInput {
         if (caster < 0 || !modifier) {
             return;
         }
-        const target = Math.min(1, Math.max(0, (modifier.features.pinch - PINCH.closed) / (PINCH.open - PINCH.closed)));
+        const target = pinchPower(modifier.features.pinch);
         const g = this.slots[caster].gestures;
         g.aimPower += (target - g.aimPower) * Math.min(1, POWER_SMOOTHING * dt);
     }
@@ -229,8 +245,7 @@ export class HandInput {
         const intent = this.intent;
         const icon = ELEMENT_ICON[intent?.element];
         if (intent?.phase === 'charge') {
-            const bars = Math.round(intent.power * 5);
-            return `cast  ${icon} zber ${'█'.repeat(bars)}${'░'.repeat(5 - bars)}`;
+            return `cast  ${icon} zber ${bar(intent.power)}`;
         }
         if (intent?.phase === 'aim') {
             return `cast  ${icon} mieri, sila ${powerBar(intent.power)}`;
