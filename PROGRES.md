@@ -142,6 +142,16 @@ Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tab
   parabola + odraz (`BOUNCE 0,3`), ležia, zmenšia sa; piesok 30 drobných, hlina 12, skala 5 nízko.
   `fx/steam.js`: chumáče z buniek so `steam` (rast 0,6→2,6, normálne miešanie, nie aditívne).
   Projectiles.hit: `craters.dig` → ak kopalo, `debris.burst` (bez vetvenia podľa živlu).
+  Úlomky (pripomienky študenta): zmes pôd na rozhraní (kotvy SOIL .at 0 / 0,5 / 1, druh úlomku
+  náhodne podľa polohy medzi nimi); os kužeľa = normála + `INERTIA 0,6` · smer letu gule pozdĺž
+  povrchu (nízky dopad → dopredu; meranie: kolmo (0,13; 0,87), nízko z východu (0,48; 0,74));
+  farba podľa tepla zeme po dopade: žeravá → sadze → farba pôdy (`COOL_TIME 1,5` s).
+  `frustumCulled = false`: obálka InstancedMesh sa neprepočítava. Para: hustota chumáča 0,5–1,3
+  pseudonáhodne z `gl_VertexID` (bez ďalšieho atribútu). `GroundState.valueAt(pole, x, z)` nahradil `waterAt`.
+  Žiar úlomkov: vlastné vyžarovanie na inštanciu — `InstancedBufferAttribute aEmissive`, cez
+  `onBeforeCompile` vložené do MeshStandardMaterial (`totalEmissiveRadiance += vEmissive`), svieti aj
+  v tieni; farba podľa teploty ako rozžeravený kov (`EMBER_STOPS`: čierna → tmavočervená → oranžová
+  → bieložltá, `EMBER_STRENGTH 2,5`); povrch pod tým pokrytý sadzami, potom farba pôdy.
 
 - Zem ako živel sa nerobí (rozhodnutie 10.12.). 3D model ruky / kotva z polohy ruky len ak ostane čas.
 - Dokumentácia: **trpný rod** (rozhodnutie 10.12.). Meno učiteľa doplní študent.

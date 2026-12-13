@@ -81,15 +81,18 @@ export class Projectiles {
         const { x, z } = p.impact;
         normalAt(this.heightAt, x, z, this.normal);
         fx.impact(p.ball, p.impact, this.normal);
-        const puddle = this.groundState.waterAt(x, z);
+        const puddle = this.groundState.valueAt('water', x, z);
         if (puddle > 0) {
             this.effects.water.puddleSplash(p.impact, this.normal, puddle);
         }
         const soil = this.craters.dig(p.element, x, z, p.power);
-        if (soil !== null) {
-            this.debris.burst(p.impact, this.normal, soil, p.power);
-        }
         this.groundState.hit(p.element, x, z, p.power);
+        if (soil !== null) {
+            // Úlomky nesú teplo zeme po dopade a zotrvačnosť gule (rýchlosť v čase dopadu).
+            const heat = this.groundState.valueAt('heat', x, z);
+            velocityAt(p.velocity, p.gravity, p.time, this.velocity);
+            this.debris.burst(p.impact, this.normal, this.velocity, soil, heat, p.power);
+        }
         this.waterSurface.ripple(x, z, Math.max(p.power, MIN_RIPPLE));
     }
 }

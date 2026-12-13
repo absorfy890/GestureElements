@@ -24,9 +24,12 @@ const vertexShader = /* glsl */ `
     attribute float aLife;
     uniform float uPixelScale;
     varying float vLife;
+    varying float vDensity;
 
     void main() {
         vLife = aLife;
+        // Hustota chumáča 0,2..0,8 — pseudonáhodne z čísla častice (bez ďalšieho atribútu).
+        vDensity = mix(0.2, 0.8, fract(sin(float(gl_VertexID) * 12.9898) * 43758.5453));
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         float grow = mix(0.6, 2.6, aLife); // chumáč sa rozťahuje
@@ -36,12 +39,13 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
     varying float vLife;
+    varying float vDensity;
 
     void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         float disc = 1.0 - smoothstep(0.2, 1.0, d);
         // Nábeh, potom pomalé rozplynutie.
-        float alpha = 0.32 * disc * smoothstep(0.0, 0.12, vLife) * pow(1.0 - vLife, 1.5);
+        float alpha = 0.32 * vDensity * disc * smoothstep(0.0, 0.12, vLife) * pow(1.0 - vLife, 1.5);
         gl_FragColor = vec4(vec3(0.93, 0.95, 0.97), alpha);
     }
 `;
