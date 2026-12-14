@@ -223,7 +223,9 @@ export class App {
         if (!event) {
             return;
         }
-        console.log(`Cast: ${event.phase} (${event.element}, ${event.hand})`);
+        if (import.meta.env.DEV) {
+            console.log(`Cast: ${event.phase} (${event.element}, ${event.hand})`); // ladenie
+        }
         if (event.phase === 'release' && this.lastShot) {
             this.projectiles.launch(this.lastShot, event.element, event.power);
         }

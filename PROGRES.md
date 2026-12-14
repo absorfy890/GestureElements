@@ -94,9 +94,38 @@ najneskôr 16.12. Cieľ: max. bodov za zápočet aj písomnú časť. Každý ve
   range)`, `pinchPower`, spoločný pásik v náhľade). **Zrušené (rozhodnutie študenta 13.12.):**
   mierenie natočením päste/dlane (z jednej kamery nestabilné, skákalo → ostáva mierenie polohou
   ruky), prúd vody a kopanie vodou (zjednodušené na veľkosť gule), stromy (nebudú — nedostatok času).
-- **Deň 5 (po 14.):** dokumentácia → 3 PDF + aktualizácia kolódy Anki `TUKE::PG::Zadanie` (nové
-  časti, problémové miesta, staré karty podľa súčasného kódu); záverečná kontrola kódu (Pokyny); PDF: používateľská,
+- **Deň 5 (po 14.):** kód ✅ (kontrola 14.12., About so schémou); dokumentácia → 3 PDF; záverečná kontrola kódu (Pokyny); PDF: používateľská,
   systémová, zdrojové texty (titulná strana, diagramy, snímky); zip, test u kamaráta, scenár ukážky + plán B myšou.
+
+## Stav 14.12.2026 — kód hotový, ďalej len dokumentácia (nový chat)
+**Kód je zmrazený** (rozhodnutie študenta 13.–14.12.): mení sa len pri chybe nájdenej pri testoch
+alebo písaní dokumentácie. Overené 14.12.: build bez chýb, štart bez chýb v konzole, cast myšou
+(oheň zapáli 53 buniek, voda zhasí časť → 32 a dá paru), reset terénu; hlavičky vo všetkých súboroch;
+ladiace výpisy (`Cast: …`, `Ruka N: …`) len v režime DEV. About (`ui/about.js` 0.2) ukazuje
+**schému castu** (živel × zber / mierenie / výstrel, vlastné SVG ikony, offline) + druhá ruka, zrušenie, myš.
+Nerobí sa: stromy, mierenie natočením ruky, prúd vody, zem ako živel, hustejšia sieť terénu.
+
+**Funkcie na zdokumentovanie (úplný zoznam):** terén z výškovej mapy (pásma piesok/tráva/les/skala);
+sledovanie 2 rúk (MediaPipe, priradenie podľa zápästia); príznaky ruky; gestá ohňa (päsť → úder) a vody
+(kruh → push) ako triedy; zámer (intent); mierenie = balistika s náhľadom dráhy a kurzorom dopadu;
+sila zo štipky druhej ruky / kolieska; myš ako záloha (1/2, koliesko); efekty živlov (spoločné
+rozhranie): oheň (jazyky plameňa, guľa, iskry, dym, záblesk), voda (guľa-slza, sprej, špliech);
+`GroundState` (teplo, vlhkosť, voda, palivo, spálenina, para): horenie, šírenie (perkolácia), stekanie,
+vsakovanie, hasenie → para; krátery a úlomky; hladina (Fresnel, prúd) a vlny (vlnová rovnica);
+obloha, hmla, bloom; panel nastavení (čas, kvalita, dráha, náhľad, živel myši, reset s potvrdením);
+About; upozornenie „Málo svetla“; záznamník príznakov R (len DEV).
+
+**Dokumentácia — východiskový stav a úlohy:**
+- `docs/pouzivatelska_prirucka.md` (115 r.) pokrýva len oheň a stav do ~22.11. → doplniť vodu, dve ruky,
+  silu, panel nastavení, myš (1/2, koliesko), About; „Príklad použitia“ so snímkami.
+- `docs/systemova_prirucka.md` (359 r.) je pozadu od V1/7 → nová architektúra (moduly, dve rozhrania
+  Strategy, poradie volaní v snímku), algoritmy z „Podkladov“ nižšie, tabuľka kľúčových parametrov
+  (modul, konštanta, hodnota, význam), diagramy (use-case, tok dát, automat castu, hierarchia/moduly).
+- Celé v **trpnom rode** (prepísať aj staršie časti v 1. os. mn. č.); osnova podľa Pokynov.
+- 3 samostatné PDF s vlastným číslovaním: používateľská, systémová, zdrojové texty (výpis `src/`
+  + `scripts/`, generovať skriptom); titulná strana podľa vzoru (meno učiteľa doplní študent).
+- Potom: zip `Priezvisko_PG1_2026_2027.zip` (bez `node_modules`, `dist`), test v čistom priečinku
+  (`npm ci`, `npm run dev`), test u kamaráta, scenár ukážky (FlowSavvy).
 
 ### Podklady pre dokumentáciu (surové poznámky, píše Claude)
 Systémová príručka je pozadu od V1/7: chýba voda a nová architektúra (tabuľka modulov, poradie volaní).
@@ -234,29 +263,6 @@ vody (push bez kruhu) → jednoduchšie častice. Čo nie je v tabuľke, je ide�
 4. ~~Rovná zem + kurzor ruky ako raycast na zem.~~ (07.11.)
 5. ~~Založiť kostru dokumentácie (`docs/`).~~ (01.11., spolu s 2.7)
 
-## Anki anotácie (export 24.11.2026) — SPRACOVANÉ 28.11.2026 (fronta nižšie je archív)
-Stav: všetkých 36 anotácií rozobraných so študentom; kolóda prebudovaná (`TUKE__PG_zadanie.apkg`, 63 kariet,
-záloha starej verzie `..._2026-11-28_prev.apkg`). Vysvetlenia = nový blok „Vysvetlenie“ v kartách
-(`anki-out/src_zadanie/anotacie_doplnky.py`); prekreslené diagramy `tok-dat`, `balistika`, nový `zrkadlenie`;
-zmazané karty `vrstvy`, `hranice`, `odovzdanie` (v Anki ich treba zmazať ručne — import nemaže).
-Build: `genanki` nie je v systémovom Pythone → venv v scratchpade (`pip install genanki`).
-Zostáva (voliteľné): `groundFuel` (terrain.js) — rozbor nebol; karty `pg-z-a-intent` a spol. sú v súlade s kódom.
-Zdroj: pole `Anotacia` v kolóde `TUKE::PG::Zadanie::*` (36 kariet z 325); generátor kariet:
-`lessons_material/PG/anki-out/src_zadanie/` (`cards_zadanie.py`, `code_snippets.py`, `make_images.py`).
-Postup: po skupinách; po spracovaní doplniť „Viac“ v karte a znovu zostaviť kolódu.
-- **Zmazať (3):** `pg-z-a-vrstvy`, `pg-z-g-hranice`, `pg-z-g-odovzdanie` (nie sú k obhajobe).
-- **Aktualizovať slajd/kartu (3):** `pg-z-a-moduly` (+ úryvky kódu: ako prebieha render), `pg-z-e-balistika`
-  (slajd zastaraný), `pg-z-b-zrkadlenie` (mapa: čo je kde zrkadlené / nezrkadlené).
-- **Krátke vysvetlenie (~22):** facingMode / `createElement('video')`, CDN + prečo nie z node_modules, `|| 1`,
-  prečo body 0-5-9-17 (nie 13), `-2` v `heightAt`, `GROUND_SIZE` vs. segmenty + os z, rotácia geometrie,
-  NDC / aim / unproject, `frustumCulled` + `needsUpdate`, `clone()` v kotve, `??=` + spread `{...intent}`,
-  `lastShot`, `castResult` + smer častíc ohnivej gule, `i * 3` + `aLife`/`aSize`, `enableDamping`,
-  HiDPI / antialias / `PCFShadowMap`, tieňová kamera, štvorec vs. kruh v `addAround`, kúdol + `burnt[i] = max(...)`.
-  `pg-z-f-svetla`: anotácia nehovorí, ktorý riadok — doopýtať sa.
-- **Podrobný rozbor funkcie / súboru (~10):** `LightHint.update`, `GestureRecognizer` (stavy vs. fázy),
-  úder (`openSinceMs`), rýchlosť (prečo 150 ms), `normalAt`, `make-heightmap.js`, `fx/fire.js` (shader),
-  `ParticleSystem.update`, `GroundView.update`, `GroundState.update`.
-
 ## Otvorené otázky na cvičiaceho
 Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí Three.js + Vite;
 či zápis témy v tabuľke môže dostať drobné spresnenia.
@@ -363,8 +369,8 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   príkladoch. `heightAt` overené proti raycastu (1000 bodov, max. rozdiel 0,017). Dokumentácia:
   systémová 3.2 (terén, výška v bode, kurzor na svahu), 3.3; používateľská 4.2 (veta o teréne).
   Commitnuté (`814f0a8`).
-- 14.–15.11.2026 — úlohy do cvičenia 17.11. (FlowSavvy, termín 15.11.): dráha, myš, `groundState`
-  + týždenné Anki. Dráha: študentovi vysvetlené vzorce (rovnomerne zrýchlený pohyb po osiach)
+- 14.–15.11.2026 — úlohy do cvičenia 17.11. (FlowSavvy, termín 15.11.): dráha, myš, `groundState`.
+  Dráha: študentovi vysvetlené vzorce (rovnomerne zrýchlený pohyb po osiach)
   a bisekcia; overené v Node aj v prehliadači (rovná zem x = 10,001 vs. 10; 300 hodov na terén).
   Hod presne po lúči nedosiahne vzdialený okraj terénu → študent: nevadí, kalibrovať neskôr.
   Na podnet študenta kotva ruky (štart mimo lúča → oblúk vidno zboku). Myš: 6 scenárov
@@ -391,12 +397,6 @@ Termín ukážky/skúšky; kam odovzdať (GIT?) a limit veľkosti; či stačí T
   zmizne, scéna beží). V paneli je kamera blokovaná → stav ostane „Načítavam…“; skutočnú kameru
   a zapnutie gest po zatvorení overí študent. Učiteľ (meno) v About zatiaľ chýba — doplniť.
   Necommitnuté — commituje študent.
-- 24.11.2026 — export Anki (kolóda `TUKE::PG::Zadanie`): 36 kariet s anotáciami študenta roztriedených
-  do fronty (sekcia „Anki anotácie“).
-- 24.–28.11.2026 — anotácie rozobrané postupne (tok dát: kamera → ruka → gestá → terén → mierenie → scéna →
-  stav zeme); študent dostal vysvetlenie ku každej (stav vs. fáza automatu, zrkadlenie, NDC/unproject,
-  normalAt, častice, shader ohňa, GroundState/GroundView, kúdol). Kód projektu sa nemenil. Kolóda
-  prebudovaná; pred importom treba mať v Anki zálohu — „Update notes“ prepíše aj pole Anotacia (vymaže ho).
 - **Vzhľad (13.12.):** obloha = kupola (SphereGeometry, BackSide, vlastný shader): horizont → zenit
   `smoothstep(0, 0,55, smer.y)` (pôvodne `pow(y, 0,45)` → ostrá hrana na obzore), slnko v smere
   `SUN_POSITION` (kotúč s jasom 2 + žiara) → zhoduje sa so svetlom a tieňmi. Hmla `THREE.Fog`

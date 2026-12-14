@@ -140,7 +140,9 @@ export class HandInput {
         }
         this.tracker.hands.forEach((hand, i) => {
             if (hand.state !== this.slots[i].lastState) {
-                console.log(`Ruka ${i + 1}: ${hand.state}`);
+                if (import.meta.env.DEV) {
+                    console.log(`Ruka ${i + 1}: ${hand.state}`); // ladenie
+                }
                 this.slots[i].lastState = hand.state;
             }
         });
